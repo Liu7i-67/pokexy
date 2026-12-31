@@ -5,6 +5,7 @@ const OPTIONS=["continue","new_game","update","history"]
 const AUTHOR_URL="https://b23.tv/F81lkVx"
 # Beijing time. Use the APK build time for builds without a GitHub release.
 const HISTORY=[
+	["0.16.0","2027-01-01 02:26","新增战技升级、契约令合成、行记分页与存档时长。每只敌人最多掉一件。"],
 	["0.15.0","2027-01-01 01:58","重做 40 项天赋，开放融灵台与昵称。调整掉落、抽奖和升阶入口。"],
 	["0.14.0","2027-01-01 01:25","开放五阶锻造和装备词条，六岛增加援军，连击会触发敌人霸体。"],
 	["0.13.0","2027-01-01 00:47","开放混沌虚空和星痕修炼，支持战中换位、御兽放生。"],
@@ -206,6 +207,10 @@ func draw_history():
 	g.use_button("older","较早版本",843,664,222,61,false,history_page+1<history_pages(),22)
 	g.use_button("back","返回",1197,89,85,85)
 
+func duration(seconds):
+	var total=floori(seconds)
+	return "%02d:%02d:%02d"%[floori(total/3600.0),floori(total/60.0)%60,total%60]
+
 func draw_slots():
 	var loading=screen=="continue"
 	g.box(g.area(117,65,1206,680),g.LACQUER,g.COPPER,4,33)
@@ -223,10 +228,12 @@ func draw_slots():
 		g.box(rect,g.PLATE if valid else g.DARK,g.COPPER if enabled else g.HAIR,2,19)
 		if enabled:
 			g.buttons["save"+str(i+1)]=rect
-		g.txt("存档 %d"%(i+1),x+74,y+70,27,g.GOLD if enabled else g.MUTED)
+		g.txt("存档 %d"%(i+1),x+74,y+(37 if valid else 70),27,g.GOLD if enabled else g.MUTED)
 		g.draw_line(g.pos(x+146,y+28),g.pos(x+146,y+113),g.HAIR,2)
 		if valid:
 			var data=entry.data
+			g.txt("游玩时长",x+74,y+74,18,g.MUTED)
+			g.txt(duration(data.get("play_seconds",0)),x+74,y+105,21,g.AQUA)
 			var unit=data.team[data.get("leader",0)] if data.has("team") else {"kind":3,"lv":data.level}
 			g.portrait_at(unit.kind,g.pos(x+211,y+70),86)
 			g.txt("%s   Lv.%d"%[g.b.display_name(unit),unit.lv],x+385,y+35,22)

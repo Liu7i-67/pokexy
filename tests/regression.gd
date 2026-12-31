@@ -173,7 +173,7 @@ func run():
 				var idx=player.materials(map)[slot]
 				if idx>=0:
 					player.equip(0,idx)
-			check(player.pills==map+1 and player.level>=map*2+3,"natural progression")
+			check(player.pills<=map+1 and player.gain>0 and player.level>=map*2+3,"natural progression")
 		check(player.cleared,"all maps completed")
 	route_and_loot()
 	growth()
@@ -313,6 +313,7 @@ func field_controls(scene):
 	for f in b.foes:
 		b.strike(f,9999,true)
 	b.tick(.02,0,false)
+	b.scatter([{"type":"pill"}],Vector2(400,b.FLOOR_Y))
 	scene.action("leave_loot")
 	check(scene.mode=="leave_prompt" and not b.ended,"confirm unclaimed loot")
 	scene.action("back")
@@ -612,9 +613,9 @@ func progression_and_luck():
 	for i in 30000:
 		for drop in b.drops(b.primary(),false):
 			counts[drop.type]=counts.get(drop.type,0)+1
-	var rates={"mark":.14,"token":.488,"stone":.20,"gear":.13,"fusion":.05,"plan":.064,"ore":.36}
+	var rates={"mark":.048,"token":.10,"stone":.072,"gear":.036,"fusion":.012,"plan":.020,"ore":.112}
 	for key in rates:
-		check(absf(counts[key]/30000.0-rates[key])<.015,"max luck "+key)
+		check(absf(counts[key]/30000.0-rates[key])<.006,"max luck "+key)
 	b.assist=2
 	check(is_equal_approx(b.drop_rate(.05),.075),"new partner updates chance")
 
@@ -672,7 +673,7 @@ func systems():
 			if item.type=="mark":
 				mark+=1
 	print("100k trials  giant/tiny/hidden/holy/mark ",[huge,small,hidden,holy,mark])
-	check(abs(huge-1000)<140 and abs(small-1000)<140 and abs(hidden-5000)<400 and abs(holy-100)<46 and abs(mark-8934)<470,"probabilities")
+	check(abs(huge-1000)<140 and abs(small-1000)<140 and abs(hidden-5000)<400 and abs(holy-100)<46 and abs(mark-4448)<370,"probabilities")
 	b=Battle.new()
 	b.rng.seed=21
 	b.marks=[sample]

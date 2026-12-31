@@ -46,6 +46,9 @@ func readable(data:Dictionary) -> bool:
 			return false
 	if data.get("stage",0) not in range(Journey.CHAPTERS.size()):
 		return false
+	var elapsed=data.get("play_seconds",0.0)
+	if not (elapsed is int or elapsed is float) or not is_finite(elapsed) or elapsed<0:
+		return false
 	if not data.has("team"):
 		return data.get("level") is int
 	if data.has("run") and not valid_run(data.run):
@@ -71,6 +74,8 @@ func readable(data:Dictionary) -> bool:
 	if data.get("assist",-1)<-1 or data.get("assist",-1)>=data.team.size():
 		return false
 	if data.has("tokens") and data.tokens.size()<5:
+		return false
+	if data.has("stones") and (data.stones.size()!=8 or data.stones.any(func(n): return not n is int or n<0)):
 		return false
 	for item in data.get("gear",[]):
 		if not item is Dictionary or not item.get("id") is int or not item.get("value") is int:
@@ -107,6 +112,12 @@ func readable(data:Dictionary) -> bool:
 			return false
 		if not u.get("nickname","") is String or u.get("nickname","").length()>Journey.NICK_LIMIT:
 			return false
+		var levels=u.get("move_levels",{})
+		if not levels is Dictionary:
+			return false
+		for m in levels:
+			if not m is int or m<0 or m>=Journey.MOVES.size() or not levels[m] is int or levels[m]<1 or levels[m]>Journey.MOVE_CAP:
+				return false
 		if u.has("luck") and (not u.luck is int or u.luck<0 or u.luck>Journey.MAX_LUCK):
 			return false
 		if not u.iv is Array or u.iv.size()!=5 or not u.worn is Array or u.worn.size()!=4:

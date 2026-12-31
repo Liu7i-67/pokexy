@@ -11,6 +11,8 @@ const Glyphs = preload("res://src/glyphs.gd")
 const ICON_SHEET = preload("res://art/treasures.png")
 var saves=preload("res://src/save_slots.gd").new()
 var active_slot := 0
+var focused := true
+var suspended := false
 var b = Battle.new()
 var textures := {}
 # At most four foes, a leader and an assist share a fight. Keep room for
@@ -149,6 +151,11 @@ func toggle_pause():
 	save_game()
 
 func _notification(what):
+	match what:
+		NOTIFICATION_APPLICATION_FOCUS_OUT: focused=false
+		NOTIFICATION_APPLICATION_FOCUS_IN: focused=true
+		NOTIFICATION_APPLICATION_PAUSED: suspended=true
+		NOTIFICATION_APPLICATION_RESUMED: suspended=false
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		toggle_pause()
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
@@ -252,6 +259,8 @@ func feedback():
 	pass
 
 func _physics_process(dt):
+	if active_slot>0 and focused and not suspended and mode not in ["title","pause","guide"]:
+		b.play_seconds+=dt
 	result_delay = maxf(0,result_delay-dt)
 	clock+=dt
 	if mode=="play":

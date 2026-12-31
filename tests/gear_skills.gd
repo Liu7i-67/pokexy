@@ -41,12 +41,18 @@ func rolls():
 		for i in relic.aspects:
 			check(relic.aspects.count(i)==1 and b.extra_stat(relic,i)>0,"distinct aspects")
 	check(counts[1]>2600 and counts[2]>850 and counts[3]>140 and dual>700 and dual<900,"distribution")
-	var dropped=b.drops(b.individual(3),true)
-	for d in dropped:
-		if d.type=="gear":
-			var before=d.item.duplicate(true)
-			b.collect(d)
-			check(b.gear.back()==before and before.has("affixes"),"drop keeps its roll")
+	var found=false
+	for i in 500:
+		for d in b.drops(b.individual(3),true):
+			if d.type=="gear":
+				var before=d.item.duplicate(true)
+				b.collect(d)
+				check(b.gear.back()==before and before.has("affixes"),"drop keeps its roll")
+				found=true
+				break
+		if found:
+			break
+	check(found,"boss equipment is available")
 	var data=b.export_data()
 	data.gear=[{"id":0,"value":5,"owner":0},{"id":7,"value":18,"owner":0}]
 	data.team[0].worn=[0,-1,-1,1]

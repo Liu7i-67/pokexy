@@ -50,7 +50,7 @@ func grades():
 	data.gear[0].perk=100
 	check(not g.saves.readable(data),"reject invalid perk")
 	var found={}
-	for n in 3000:
+	for n in 20000:
 		for d in b.drops(b.individual(4),n%10==0):
 			if d.type=="gear":
 				check(d.item.grade==0,"only common drops")

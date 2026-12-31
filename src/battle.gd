@@ -116,8 +116,9 @@ func relic(region):
 func cost():
 	return skill_cost(primary())
 
-func skill_cost(unit):
-	var base=15 if relic(3) else 25
+func skill_cost(unit,preview_level=0):
+	var lv=preview_level if preview_level>0 else move_level(unit,unit.move)
+	var base=(15 if relic(3) else 25)+MOVE_MANA_STEP*(lv-1)
 	match gift(unit):
 		"蓄露": return base-8
 		"沧浪": return ceili(base*.5)
@@ -890,9 +891,9 @@ func strike(f: Dictionary, amount: int, strong: bool, elem="",direct=true,key=""
 		var reward=(24 if f.boss else 6)+stage*2
 		if trial:
 			reward*=2
-		var contents=drops(f.unit,f.boss)
-		contents.push_front({"type":"coin","count":reward})
-		scatter(contents,pos)
+		coins+=reward
+		gain+=reward
+		scatter(drops(f.unit,f.boss),pos)
 
 func scatter(items,pos):
 	var spacing=63.0

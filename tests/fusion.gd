@@ -265,9 +265,10 @@ func run():
 	await shot("history")
 	tap("older")
 	await shot("older")
-	tap("older")
-	await shot("oldest")
-	check(not g.buttons.has("older") and g.title_menu.history_page==2,"last page")
+	for i in range(2,g.title_menu.history_pages()):
+		tap("older")
+		await shot("oldest")
+	check(not g.buttons.has("older") and g.title_menu.history_page==g.title_menu.history_pages()-1,"last page")
 	tap("back")
 	g.action("new_game")
 	g.action("save1")
@@ -305,7 +306,11 @@ func run():
 	tap("fuse_yes")
 	g.until=0
 	await shot("merged")
-	check(b.team.size()==1 and b.primary().lv==42 and g.saves.read_slot(1).data==b.export_data(),"save after fusion")
+	var saved=g.saves.read_slot(1).data
+	var live=b.export_data()
+	check(saved.play_seconds<=live.play_seconds,"play time advances after save")
+	live.play_seconds=saved.play_seconds
+	check(b.team.size()==1 and b.primary().lv==42 and saved==live,"save after fusion")
 	b.give_item(0)
 	tap("gear")
 	await shot("gear")

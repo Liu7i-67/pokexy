@@ -80,7 +80,7 @@ const SLOTS = ["武器","防具","饰品","法宝"]
 const SETS = ["枫火","云霞","月影","碧波","霜华","天雷"]
 const SUFFIX = ["刃","甲","佩"]
 const RELICS = ["枫火葫芦","云霞履","月影镜","碧波珠","霜华扇","天雷鼓"]
-const TRAITS = ["每 6 秒回复 8% 生命","闪避冷却缩短 30%","每波开始获得 2 秒护盾","战技只消耗 15 法力","战技命中减速敌群","战意积累提高 50%"]
+const TRAITS = ["每 6 秒回复 8% 生命","闪避冷却缩短 30%","每波开始获得 2 秒护盾","战技基础消耗降至 15 法力","战技命中减速敌群","战意积累提高 50%"]
 const GEAR_STAT = [3,4,0,1]
 # Indexed like STAT. Relic growth is stored in tenths to survive save round trips.
 const ASPECT = ["火","水","木","金","土"]
@@ -104,7 +104,16 @@ const STONE = [12,13,14,15,16,17,18,19,12,13,
 	15,14,18,17,16,12,19,15,13,14]
 const MAX_LEVEL = 99
 const MAX_LUCK = 20
-const MARK_RATE = 0.07
+const MOVE_CAP = 5
+const MOVE_COST = 50
+const MOVE_POWER_STEP = .20
+const MOVE_MANA_STEP = 3
+const TOKEN_COST = [20,50,100,200]
+const DROP_CHANCE = [.20,.45]
+# Weights after the drop check. The first island substitutes a pill for thunder crystals.
+const FIELD_WEIGHTS = {"ore":28,"token":25,"stone":18,"mark":12,"gear":9,"plan":5,"fusion":3}
+const BOSS_WEIGHTS = {"gear":20,"stone":18,"pill":14,"ore":12,"mark":10,"essence":10,"plan":7,"fusion":5,"token":4}
+const TOKEN_WEIGHTS = [650,240,80,25,5]
 const DRAW_COST = 50
 # The menu and the roll share weights out of 100.
 const PRIZES = [
@@ -143,7 +152,8 @@ const PERKS=[
 var plans=[0,0,0,0,0]
 var ore=0
 var fusion_stones=0
-const SAVE_KEYS = ["fusion_stones","plans","ore","stardust","star_ranks","void_best","pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","coins","stage","unlocked","cleared","essence","wins"]
+var play_seconds := 0.0
+const SAVE_KEYS = ["play_seconds","fusion_stones","plans","ore","stardust","star_ranks","void_best","pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","coins","stage","unlocked","cleared","essence","wins"]
 var rng = RandomNumberGenerator.new()
 var coins := 0
 var pills := 0
@@ -197,12 +207,14 @@ func individual(kind:int) -> Dictionary:
 	return {"kind":kind,"lv":1,"xp":0,"iv":iv,"hidden":rng.randf()<.05,"size":size,
 		"scale":1.0+size*rng.randf_range(.10,.50),"boost":options[rng.randi()%options.size()] if size else -1,
 		"halo":Color.from_hsv(rng.randf(),.69,1).to_html(false) if holy else "",
-		"bless":rng.randi_range(0,4) if holy else -1,"move":signature(kind),"learned":[],"worn":[-1,-1,-1,-1]}
+		"bless":rng.randi_range(0,4) if holy else -1,"move":signature(kind),"learned":[],"move_levels":{},"worn":[-1,-1,-1,-1]}
 
 func adopt(unit):
 	# Wild individuals and unclaimed marks have no luck roll until acquired.
 	if not unit.has("luck"):
 		unit.luck=rng.randi_range(0,MAX_LUCK)
+	if not unit.has("move_levels"):
+		unit.move_levels={}
 	team.append(unit)
 	if not seen.has(unit.kind):
 		seen.append(unit.kind)
@@ -283,6 +295,8 @@ func fuse(a:int,b:int) -> int:
 	for m in v.learned:
 		if m not in u.learned:
 			u.learned.append(m)
+	for m in v.move_levels:
+		u.move_levels[m]=maxi(move_level(u,m),v.move_levels[m])
 	coins-=price.coins
 	fusion_stones-=price.stones
 	# The merged unit takes the higher priority slot if either was deployed.
@@ -313,6 +327,7 @@ func export_data() -> Dictionary:
 
 func restore(data:Dictionary) -> bool:
 	var migrated=not data.has("team") or data.has("stars") or data.has("claims")
+	play_seconds=0.0
 	pills=0
 	plans=[0,0,0,0,0]
 	ore=0
@@ -347,6 +362,9 @@ func restore(data:Dictionary) -> bool:
 			migrated=true
 	# Both the roster and unclaimed marks from earlier saves lack XP.
 	for u in team+marks:
+		if not u.has("move_levels"):
+			u.move_levels={}
+			migrated=true
 		u.lv=clampi(u.lv,1,MAX_LEVEL)
 		u.xp=clampi(u.get("xp",0),0,xp_needed(u)-1) if u.lv<MAX_LEVEL else 0
 	return migrated
@@ -369,11 +387,44 @@ func talent(u):
 	var key=gift(u)
 	return ("隐 · " if u.hidden else "")+key+"   "+TALENT_EFFECT[key]
 
-func effective_move(u,id):
+func move_level(u,id):
+	return u.get("move_levels",{}).get(id,1)
+
+func matching_stone(u,id):
+	return id>=12 and id<20 and MOVES[id][1]==ELEMENT[u.kind]
+
+func move_stone(id):
+	# Learning, upgrades and affinity use the original element, before talent conversion.
+	for m in range(12,20):
+		if MOVES[m][1]==MOVES[id][1]:
+			return m
+	return -1
+
+func can_upgrade_move(index,id):
+	if index<0 or index>=team.size() or id<0 or id>=MOVES.size():
+		return false
+	var u=team[index]
+	var lv=move_level(u,id)
+	return id in allowed(u) and lv<MOVE_CAP and coins>=lv*MOVE_COST and stones[move_stone(id)-12]>0
+
+func upgrade_move(index,id):
+	if not can_upgrade_move(index,id):
+		return false
+	var u=team[index]
+	var lv=move_level(u,id)
+	coins-=lv*MOVE_COST
+	stones[move_stone(id)-12]-=1
+	u.move_levels[id]=lv+1
+	return true
+
+func effective_move(u,id,preview_level=0):
+	var move=MOVES[id].duplicate()
+	var lv=preview_level if preview_level>0 else move_level(u,id)
+	var bonus=1.5 if matching_stone(u,id) else 1.0
+	move[2]=roundi(move[2]*(1.0+MOVE_POWER_STEP*(lv-1))*bonus)
 	var key=gift(u)
 	if not CONVERT.has(key):
-		return MOVES[id]
-	var move=MOVES[id].duplicate()
+		return move
 	move[1]=CONVERT[key]
 	if key=="天游":
 		move[3]="fan"
@@ -435,6 +486,10 @@ func evolve(id):
 		return false
 	if u.kind==1:
 		essence-=1
+	var previous=signature(u.kind)
+	if u.move_levels.has(previous):
+		u.move_levels[signature(next)]=u.move_levels[previous]
+		u.move_levels.erase(previous)
 	u.kind=next
 	u.move=signature(next)
 	if not seen.has(next):
@@ -687,6 +742,17 @@ func forge(region):
 		gear[i].owner=-2
 	return give_item(region*4+3)
 
+func can_combine(rank):
+	return rank>=0 and rank<TOKEN_COST.size() and tokens[rank]>=3 and coins>=TOKEN_COST[rank]
+
+func combine_tokens(rank):
+	if not can_combine(rank):
+		return false
+	tokens[rank]-=3
+	coins-=TOKEN_COST[rank]
+	tokens[rank+1]+=1
+	return true
+
 func record(tag,count=1):
 	haul[tag]=haul.get(tag,0)+count
 
@@ -699,35 +765,33 @@ func drop_multiplier() -> float:
 func drop_rate(base:float) -> float:
 	return minf(1.0,base*drop_multiplier())
 
-# Rolls belong to the defeated individual. Nothing enters the save until collected.
+# Special forms reserve the only slot for their mark. Luck changes the first roll only.
 func drops(u,boss):
-	var items=[]
-	if boss:
-		items.append({"type":"pill"})
-	var k=u.kind
-	if form(u)!="" or rng.randf()<drop_rate(MARK_RATE):
-		items.append({"type":"mark","unit":u.duplicate(true)})
-	if rng.randf()<drop_rate(.15 if boss else .025):
-		items.append({"type":"fusion"})
-	if rng.randf()<drop_rate(.20 if boss else .032):
-		items.append(roll_plan())
-	if boss or rng.randf()<drop_rate(.18):
-		items.append({"type":"ore","count":3 if boss else 1})
-	# The five token tiers are mutually exclusive. Scale every cumulative
-	# threshold by the same factor to preserve their relative weights.
-	var roll=rng.randf()
-	for i in 5:
-		if roll<drop_rate([.0015,.009,.034,.094,.244][i]):
-			items.append({"type":"token","rank":4-i})
-			break
-	var stone_rate=drop_rate(.42 if boss else .10)
-	if stone_rate>=1.0 or rng.randf()<stone_rate:
-		items.append({"type":"stone","move":STONE[k]})
-	if boss or rng.randf()<drop_rate(.065):
-		items.append({"type":"gear","item":roll_item(stage*4+rng.randi_range(0,2))})
-	if boss and stage>=1 and rng.randf()<drop_rate(.25):
-		items.append({"type":"essence"})
-	return items
+	if form(u)!="":
+		return [{"type":"mark","unit":u.duplicate(true)}]
+	if rng.randf()>=drop_rate(DROP_CHANCE[int(boss)]):
+		return []
+	var weights=BOSS_WEIGHTS if boss else FIELD_WEIGHTS
+	var roll=rng.randi_range(1,100)
+	for key in weights:
+		roll-=weights[key]
+		if roll>0:
+			continue
+		match key:
+			"mark": return [{"type":"mark","unit":u.duplicate(true)}]
+			"gear": return [{"type":"gear","item":roll_item(stage*4+rng.randi_range(0,2))}]
+			"stone": return [{"type":"stone","move":STONE[u.kind]}]
+			"ore": return [{"type":"ore","count":1}]
+			"essence": return [{"type":"essence" if stage>=1 else "pill"}]
+			"plan": return [roll_plan()]
+			"token":
+				var tier=rng.randi_range(1,1000)
+				for i in TOKEN_WEIGHTS.size():
+					tier-=TOKEN_WEIGHTS[i]
+					if tier<=0:
+						return [{"type":"token","rank":i}]
+			_: return [{"type":key}]
+	return []
 
 func loot_name(drop):
 	match drop.type:

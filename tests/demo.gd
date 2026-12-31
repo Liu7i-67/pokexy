@@ -98,7 +98,9 @@ func _process(_delta):
 				273:scene.action("back")
 				279:scene.action("team")
 				291:scene.action("unit1")
-				312:scene.action("pill")
+				312:
+					b.pills=maxi(1,b.pills)
+					scene.action("pill")
 				358:scene.action("evolve")
 				405:scene.action("lead")
 				429:scene.action("back")

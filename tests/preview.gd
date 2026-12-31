@@ -101,6 +101,11 @@ func run():
 	b.finish_looting()
 	await shot("win")
 	game.who=1
+	# Provide sample supplies even when the new loot roll misses.
+	b.pills=maxi(1,b.pills)
+	for i in 3:
+		if b.materials(0)[i]<0:
+			b.give_item(i)
 	await shot("team","pills")
 	game.action("pill")
 	await shot("team","fed")
