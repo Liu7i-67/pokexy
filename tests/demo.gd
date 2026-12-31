@@ -118,7 +118,7 @@ func _process(_delta):
 					scene.enter()
 					b.wave=2
 					b.scroll_x=b.arena_start()
-					b.spawn()
+					b.spawn(1)
 					b.ready=false
 					phase=1
 					rest=0

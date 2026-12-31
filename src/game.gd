@@ -343,6 +343,8 @@ func battlefield(shake):
 
 func loot_icon(drop):
 	match drop.type:
+		"plan": return "book"
+		"ore": return "supply"
 		"mark": return portrait(drop.unit.kind)
 		"gear": return "gear"+str(drop.item.id)
 		"token": return "token"+str(drop.rank)
@@ -377,7 +379,9 @@ func draw_loot():
 		pic(loot_icon(item),at,Vector2.ONE*size_px)
 		if item.type=="mark":
 			pic("seal",at+Vector2(20,19),Vector2.ONE*33)
-		if item.type=="coin":
+		if item.type=="plan":
+			label(b.TOKENS[item.rank],at+Vector2(17,18),24,GOLD,4)
+		if item.type in ["coin","ore"]:
 			label(str(item.count),at+Vector2(16,17),21,PAPER,4)
 	if b.phase!=b.Phase.FIGHT:
 		for side in [-1,1]:
@@ -666,9 +670,13 @@ func enemy(f,shake):
 		frame=[10,3,9,4][int((clock+f.seed)*6)%4]
 	if f.hurt>0:
 		pos.x+=sin(f.hurt*64)*6
-	var tint=Color(1.8,1.35,1.35) if f.hurt>.11 else (Color("83d7ff") if b.slow>0 else Color.WHITE)
+	var tint=Color(1.8,1.35,1.35) if f.hurt>.11 else (Color("83d7ff") if b.slow>0 and not b.armored(f) else Color.WHITE)
 	pose(f.kind,pos,h,f.dir,frame,tint)
 	SpellFX.status(self,f,b.foe_center(f)+shake)
+	if b.armored(f):
+		var center=pos-Vector2(0,h*.47)
+		draw_arc(center,h*.48,-PI*.5,-PI*.5+TAU*f.armor/b.POISE_TIME,52,GOLD,5,true)
+		label("霸体",pos+Vector2(0,13),23,GOLD,4)
 	var el=b.ELEMENT[f.kind]
 	if not f.boss and f.state!="warn":
 		bar(pos+Vector2(-47,-h-12),94,15,float(f.hp)/f.max,Color("ec4646"),Color("ff9c70"))
@@ -911,7 +919,9 @@ func hud():
 	var center = W/2
 	pic("plaque",Vector2(center,57),Vector2(450,86))
 	var location="混沌虚空  ·  第 %d 波"%(b.wave+1) if b.in_void() else "通天塔  ·  第 %d 层"%(b.wave+1) if b.tower else "%d - %d   "%[b.stage+1,b.wave+1]+b.CHAPTERS[b.stage]
-	label(location,Vector2(center,56),29,PAPER,4)
+	if b.patrol() and b.phase==b.Phase.FIGHT:
+		location+="  ·  %d/2 波"%(b.pack+1)
+	label(location,Vector2(center,56),25 if b.patrol() else 29,PAPER,4)
 	box(Rect2(edge-415,39,172,58),Color("27182ee8"),Color("f3bf78"),3,29)
 	if b.in_void():
 		pic("star",Vector2(edge-381,68),Vector2.ONE*47)

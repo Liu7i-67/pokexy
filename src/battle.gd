@@ -12,6 +12,15 @@ const CARDS=[
 	["逐月","战技冷却缩短 15%","move6"],
 	["长明","生命上限 +25% 并回血","move8"],
 	["燎原","战意积累 +40%","rage"],
+	["血月","命中吸取 3% 实际伤害","hp"],
+	["雷渡","命中有 18% 概率雷击另一敌人","move13"],
+	["流风","闪避冷却缩短 18%","dash"],
+	["镇星","每波开场护盾延长 1 秒","armor"],
+	["逐魂","击杀回复 4% 生命","move8"],
+	["碎甲","对霸体敌人增伤 40%","sword"],
+	["落日","生命低于一半时增伤 35%","rage"],
+	["归潮","完美闪避回复 8% 生命","move16"],
+	["烬火","击杀爆炸，造成 60% 攻击伤害","move3"],
 ]
 # Snapshot only gameplay data. Visual effects and input are transient.
 const VOID_KEYS=["rift","wave","hp","mp","phase","hero","face","vy","jumps","dash","grace",
@@ -61,6 +70,16 @@ var scroll_x := 0.0
 var ground: Array[Dictionary] = []
 var loot_time := 0.0
 var wave := 0
+var pack := 0
+const REINFORCEMENTS=[
+	[[0,10],[4,1],[0,10]],
+	[[11,5],[12,3],[0,11]],
+	[[13,7],[17,1],[6,13]],
+	[[14,15,4],[5,6,14],[15,4]],
+	[[16,19,7],[4,16,1],[19,16]],
+	[[18,3,9],[7,18,6],[1,18,5]]]
+const POISE_TIME=1.35
+const POISE_HITS=4
 var gain := 0
 var start_level := 1
 var xp_gain := 0
@@ -166,7 +185,10 @@ func begin(endless=false,chaos=false):
 		return false
 	rift={}
 	if chaos:
-		rift={"cards":[0,0,0,0,0,0,0],"choices":[],"dust":0,"items":0,"lost":[],"new_team":false}
+		var counts=[]
+		counts.resize(CARDS.size())
+		counts.fill(0)
+		rift={"cards":counts,"choices":[],"dust":0,"items":0,"lost":[],"new_team":false}
 	hp_carry=0.0
 	ally_start=team[assist].lv if assist>=0 else 0
 	tower=endless and not chaos
@@ -192,6 +214,7 @@ func begin(endless=false,chaos=false):
 	slow=0
 	pulse=0
 	wave = 0
+	pack = 0
 	phase=Phase.ROAD
 	scroll_x=0
 	loot_time=0
@@ -242,6 +265,12 @@ func export_data() -> Dictionary:
 
 func restore(data:Dictionary) -> bool:
 	pending_run=data.get("run",{})
+	if not pending_run.is_empty():
+		var r=pending_run.rift
+		while r.cards.size()<CARDS.size():
+			r.cards.append(0)
+		if r.has("prize") and not r.prize.has("grade"):
+			r.prize.grade=0
 	return super.restore(data)
 
 func resume_run():
@@ -299,12 +328,23 @@ func swap_roles():
 	cue.emit("jump")
 	return true
 
+func card_count(i):
+	return rift.cards[i] if in_void() else 0
+
+func void_pressure(depth):
+	var guard="守门者 · " if depth%5==0 else ""
+	if depth>=11:
+		return guard+"连环落雷 · 敌人加速"
+	if depth>=6:
+		return guard+"落雷 · 敌人加速"
+	return "守门者" if depth==5 else "敌人逐波强化"
+
 func scale_void_enemy(f):
 	f.unit.lv=level
 	f.stats=stats(f.unit,false)
 	var base=3.4 if f.boss else (.82 if f.flying else 1.18)
-	f.max=roundi(f.stats[0]*base*(1+.085*wave))
-	f.stats[3]=roundi(f.stats[3]*(1+.055*wave))
+	f.max=roundi(f.stats[0]*base*(1+.085*wave+.002*wave*wave))
+	f.stats[3]=roundi(f.stats[3]*(1+.055*wave+.001*wave*wave))
 
 func offer_rewards():
 	phase=Phase.CHOICE
@@ -317,6 +357,9 @@ func offer_rewards():
 	var pool=range(CARDS.size())
 	if hp==max_hp:
 		pool.erase(2)
+	for i in [4,7,8,9,10,11,14]:
+		if card_count(i)>=(5 if i!=10 else 3):
+			pool.erase(i)
 	rift.choices=[]
 	for i in 2:
 		rift.choices.append(pool.pop_at(rng.randi_range(0,pool.size()-1)))
@@ -391,19 +434,26 @@ func endless_wave():
 		group.append(rng.randi_range(0,KINDS.size()-1))
 	return group
 
-func spawn():
+func patrol():
+	return not (trial or tower or in_void())
+
+func spawn(part=0):
+	pack=part if patrol() else 0
 	phase=Phase.FIGHT
 	ready=false
-	grace=maxf(grace,1.15)
+	grace=maxf(grace,(2.0 if relic(2) else 1.15)+card_count(10))
 	var types: Array = endless_wave() if tower or in_void() else WAVES[stage][wave]
-	var title=NAMES[types[0]] if wave==2 else "第%d阵"%(wave+1)
+	var extra=patrol() and pack==(0 if wave==2 else 1)
+	if extra:
+		types=REINFORCEMENTS[stage][wave]
+	var title=NAMES[types[0]] if wave==2 and not extra else "第%d阵"%(wave+1)
+	if patrol():
+		title+="  ·  第 %d / 2 波"%(pack+1)
 	if tower:
 		title="通天塔  ·  第 %d 层"%(wave+1)
 	if in_void():
 		title="混沌虚空  ·  第 %d 波"%(wave+1)+("   守门者" if (wave+1)%5==0 else "")
 	effect(Vector2(width/2,652),"notice",1.15,title)
-	if relic(2):
-		grace=maxf(grace,2.0)
 	foes.clear()
 	shots.clear()
 	traps.clear()
@@ -411,7 +461,7 @@ func spawn():
 	for j in types.size():
 		var kind=types[j]
 		var u=individual(kind)
-		var boss=j==0 and not tower and ((wave+1)%5==0 if in_void() else wave==2)
+		var boss=j==0 and not tower and not extra and ((wave+1)%5==0 if in_void() else wave==2)
 		if in_void():
 			u.lv=level
 		elif tower:
@@ -420,8 +470,8 @@ func spawn():
 			u.lv=RECOMMENDED[stage].y if boss else RECOMMENDED[stage].x+wave
 		var flying=kind in FLYING
 		var x=width*(.50+.35*j/maxi(1,types.size()-1)) if not boss else width*(.55 if types.size()>1 else .74)
-		if tower or in_void():
-			x=width*(.60+.29*j/(types.size()-1))
+		if tower or in_void() or pack==1:
+			x=width*(.60+.29*j/maxi(1,types.size()-1))
 			if hero.x>width*.5:
 				x=width-x
 		var foe={"kind":kind,"x":x,"y":FLOOR_Y-(146 if flying else 0),
@@ -545,6 +595,8 @@ func basic_hit(f,hit_step,attack,airborne,direction,element=""):
 	var pursuit=airborne and (f.lift>0 or f.flying)
 	var power=[0,1,5,18][hit_step]+attack
 	strike(f,roundi(power*1.35) if pursuit else power,hit_step==3 or pursuit,element)
+	if armored(f):
+		return
 	if f.hp>0 and hit_step==3 and not airborne and not f.boss and not f.flying and f.lift<=0:
 		f.air_v=-710.0
 		f.lift=1.0
@@ -629,18 +681,98 @@ func act(key: String, axis: float):
 			shake=10
 	cooldown[key] = REUSE[key]*(.6 if key=="dash" and blessing==1 else 1.0)*(.7 if key=="dash" and relic(1) else 1.0)
 
+	if key=="dash":
+		cooldown.dash*=pow(.82,card_count(9))
 	if key=="flare" and in_void():
 		cooldown.flare*=pow(.85,rift.cards[4])
 	if key=="claw" and frenzy>0:
 		cooldown.claw*=.70
 
-func strike(f: Dictionary, amount: int, strong: bool, elem=""):
+func armored(f):
+	return f.get("armor",0.0)>0
+
+func register_hit(f):
+	if armored(f):
+		return
+	if not f.has("hits"):
+		f.hits=[]
+	while not f.hits.is_empty() and now-f.hits.front()>1.6:
+		f.hits.pop_front()
+	f.hits.append(now)
+	if f.hits.size()<POISE_HITS:
+		return
+	f.hits.clear()
+	f.armor=POISE_TIME
+	f.bind=0.0
+	f.push=0.0
+	f.lift=0.0
+	f.air_v=0.0
+	if not f.flying:
+		f.y=FLOOR_Y
+	if f.state=="rest":
+		f.state="walk"
+		f.timer=.1
+
+func perk_count(id):
+	var n=0
+	for idx in primary().worn:
+		if idx>=0 and gear[idx].get("perk",-1)==id:
+			n+=1
+	return n
+
+func heal_player(amount):
+	var gain=mini(max_hp-hp,roundi(amount))
+	if gain>0:
+		hp+=gain
+		effect(hero-Vector2(0,155),"label",.55,"+"+str(gain))
+
+# Secondary hits can finish enemies and award loot but never chain into another proc.
+func trigger_perks(f,pos,damage):
+	var leech=.04*perk_count(0)+.03*card_count(7)
+	if leech>0:
+		heal_player(damage*leech)
+	mp=minf(max_mp,mp+3*perk_count(1))
+	var arc_chance=.20*perk_count(2)+.18*card_count(8)
+	if arc_chance>0 and rng.randf()<arc_chance:
+		for other in foes:
+			if other!=f and other.hp>0:
+				effect(pos,"arc",.33,foe_center(other)-pos)
+				strike(other,roundi(attributes[3]*.70),false,"雷",false)
+				break
+	if perk_count(3)>0 and rng.randf()<.15*perk_count(3):
+		slow=maxf(slow,1.0)
+		effect(pos,"impact",.4,"冰")
+	if perk_count(5)>0 and rng.randf()<.25*perk_count(5):
+		cooldown.flare=maxf(0,cooldown.flare-1.0)
+	if f.hp>0:
+		return
+	var blast=perk_count(6)+.60*card_count(15)
+	if blast>0:
+		effect(pos,"nova",.43)
+		for other in foes:
+			if other.hp>0 and pos.distance_to(foe_center(other))<=220:
+				strike(other,roundi(attributes[3]*blast),false,"火",false)
+
+func strike(f: Dictionary, amount: int, strong: bool, elem="",direct=true):
 	if ended or f.hp <= 0:
 		return
 	if elem=="":
 		elem=ELEMENT[primary().kind]
 	var mult=factor(elem,ELEMENT[f.kind])
 	amount=maxi(1,roundi((amount*(1.25 if frenzy>0 else 1.0)-f.stats[4]*.33)*mult))
+	register_hit(f)
+	var power=1.0
+	if armored(f):
+		power*=.60*(1+.40*card_count(12))
+	if hp*2<max_hp:
+		power*=1+.35*card_count(13)
+	if f.hp*10<f.max*3:
+		power*=1+.25*perk_count(4)
+	if frenzy>0:
+		power*=1+.35*perk_count(7)
+	var crit=direct and perk_count(8)>0 and rng.randf()<.20*perk_count(8)
+	amount=maxi(1,roundi(amount*power*(2 if crit else 1)))
+	var dealt=mini(f.hp,amount)
 	f.hp -= amount
 	chain += 1
 	if frenzy<=0:
@@ -648,18 +780,27 @@ func strike(f: Dictionary, amount: int, strong: bool, elem=""):
 	best=maxi(best,chain)
 	combo = 1.8
 	mp = minf(max_mp,mp+4)
-	f.hurt = 0.18
-	f.push = signf(f.x-hero.x) * (420 if strong else 135) if not f.boss else 0
+	f.hurt = 0.0 if armored(f) else 0.18
+	f.push = signf(f.x-hero.x) * (420 if strong else 135) if not f.boss and not armored(f) else 0
 	var pos = foe_center(f)
 	effect(pos,"spark",0.26)
 	var tag=("克制" if mult>1 else "抵抗") if strong and mult!=1 else ""
+	if crit:
+		tag="天罚"
 	effect(pos-Vector2(0,83),"damage",.62 if strong else .55,amount,wave*10+f.seed,tag)
-	if strong and f.hp>0:
+	if strong and f.hp>0 and not armored(f):
 		hit_pause=.045
 	shake = 5 if strong else 2
 	cue.emit("hit")
+	if direct:
+		trigger_perks(f,pos,dealt)
 	if f.hp <= 0:
 		kills+=1
+		heal_player(max_hp*(.06*perk_count(9)+.04*card_count(11)))
+		energy=mini(100,energy+10*perk_count(9))
+		if (tower or in_void()) and form(f.unit)!="":
+			collect({"type":"mark","unit":f.unit.duplicate(true)},false)
+			effect(pos,"label",1.0,form(f.unit)+NAMES[f.kind]+"印记入囊")
 		if in_void():
 			return
 		award_xp(f.boss)
@@ -700,7 +841,7 @@ func scatter(items,pos):
 			if placed:
 				break
 			drop.row+=1
-		drop.reached=false
+		drop.reached=drop.type=="mark" and form(drop.unit)!=""
 		drop.origin=pos+Vector2(scroll_x,0)
 		drop.age=0.0
 		ground.append(drop)
@@ -731,7 +872,10 @@ func clear_arena():
 	elif tower:
 		wave+=1
 		spawn()
+	elif patrol() and pack==0:
+		spawn(1)
 	elif wave<2:
+		pack=0
 		phase=Phase.ROAD
 		wave+=1
 	else:
@@ -753,6 +897,7 @@ func hurt(amount:int, elem="", attack=19):
 	if grace>0:
 		if dash>0 and not perfect:
 			perfect=true
+			heal_player(.08*max_hp*card_count(14))
 			mp=minf(max_mp,mp+25)
 			cooldown.flare=0.0
 			if frenzy<=0:
@@ -812,13 +957,13 @@ func skill_hit(s,f):
 				if gain_mp>0:
 					effect(hero-Vector2(0,139),"label",.65,"法力 +%d"%gain_mp)
 		"土":
-			if f.hp>0 and not f.boss and not f.flying:
+			if f.hp>0 and not armored(f) and not f.boss and not f.flying:
 				f.lift=1.0
 				f.air_v=-630.0
 				f.state="rest"
 				f.timer=.25
 		"冰","木":
-			if f.hp>0 and not f.boss:
+			if f.hp>0 and not armored(f) and not f.boss:
 				f.bind=.65 if s.element=="冰" else .85
 				f.bound_by=s.element
 				f.push=0.0
@@ -829,6 +974,7 @@ func skill_hit(s,f):
 
 func update_foe(f: Dictionary, dt: float):
 	f.hurt = maxf(0,f.hurt-dt)
+	f.armor=maxf(0,f.get("armor",0.0)-dt)
 	if f.get("sword_delay",0)>0:
 		f.sword_delay-=dt
 		if f.sword_delay<=0:
@@ -839,8 +985,10 @@ func update_foe(f: Dictionary, dt: float):
 	if f.get("bind",0)>0:
 		f.bind-=dt
 		return
-	if slow>0:
+	if slow>0 and not armored(f):
 		dt*=.45
+	if in_void() and wave>=5:
+		dt*=1+minf(.35,.055*floori(wave/5.0))
 	if f.lift>0:
 		f.air_v+=1800*dt
 		f.lift=maxf(0,f.lift-f.air_v*dt)
@@ -988,7 +1136,14 @@ func tick(dt: float, axis: float, attacking: bool):
 		act("claw",axis)
 	var hazards=in_void() or trial or (stage>0 and (stage%3==2 or wave==2))
 	if not tower and phase==Phase.FIGHT and hazards:
-		if not in_void():
+		if in_void() and wave>=5:
+			trap_time-=dt
+			if trap_time<=0:
+				trap_time=maxf(1.8,4.6-wave*.09)
+				traps.append({"time":1.05,"x":hero.x})
+				if wave>=10:
+					traps.append({"time":1.35,"x":hero.x+200*(1 if hero.x<width*.5 else -1)})
+		elif not in_void():
 			trap_time -= dt
 		if not in_void() and trap_time<=0:
 			trap_time = 4.3 if stage==1 else 3.4

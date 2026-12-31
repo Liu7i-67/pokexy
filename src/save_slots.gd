@@ -21,7 +21,7 @@ func valid_run(run):
 	var r=run.rift
 	if not r is Dictionary or not r.has_all(["choices","cards","lost","items","dust","new_team"]):
 		return false
-	if not r.cards is Array or r.cards.size()!=Battle.CARDS.size() or not r.choices is Array:
+	if not r.cards is Array or r.cards.size() not in [7,Battle.CARDS.size()] or not r.choices is Array:
 		return false
 	for n in r.cards:
 		if not n is int or n<0:
@@ -33,7 +33,7 @@ func valid_run(run):
 		Battle.Phase.CHOICE:
 			if not r.get("prize") is Dictionary or not r.prize.has_all(["id","affixes","value","void","owner"]) or not r.has("drop"):
 				return false
-			return r.choices.size()==2 and r.choices.all(func(i): return i in range(Battle.CARDS.size()))
+			return r.choices.size()==2 and r.choices.all(func(i): return i in range(r.cards.size()))
 		Battle.Phase.GATE:
 			return run.wave>0 and run.wave%5==0
 		Battle.Phase.FIGHT:
@@ -50,9 +50,11 @@ func readable(data:Dictionary) -> bool:
 		return data.get("level") is int
 	if data.has("run") and not valid_run(data.run):
 		return false
-	for key in ["stardust","void_best"]:
+	for key in ["stardust","void_best","ore"]:
 		if not data.get(key,0) is int or data.get(key,0)<0:
 			return false
+	if data.has("plans") and (not data.plans is Array or data.plans.size()!=5 or data.plans.any(func(n): return not n is int or n<0)):
+		return false
 	if data.has("star_ranks"):
 		if not data.star_ranks is Array or data.star_ranks.size()!=5:
 			return false
@@ -74,6 +76,10 @@ func readable(data:Dictionary) -> bool:
 		if not item is Dictionary or not item.get("id") is int or not item.get("value") is int:
 			return false
 		if item.id<0 or item.id>=Journey.SETS.size()*4 or not item.get("owner") is int:
+			return false
+		if item.get("grade",0) not in range(5) or not item.get("locked",false) is bool:
+			return false
+		if item.has("perk") and item.perk not in range(Journey.PERKS.size()):
 			return false
 		if item.has("void") and (item.id not in [20,21,22] or not item.has("affixes")):
 			return false

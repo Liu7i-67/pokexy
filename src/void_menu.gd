@@ -29,7 +29,7 @@ static func intro(g):
 	for i in 3:
 		var y=292+i*78
 		g.art(["fight","reward","star"][i],725,y,66)
-		g.txt(["敌人与主控同级，越战越强","每波选强化或装备，另得星痕","每 5 波挑战守门者，胜后可离开"][i],1023,y,25)
+		g.txt(["敌人同级，第 6 波起加速并落雷","每波选强化或装备，另得星痕","每 5 波挑战守门者，胜后可离开"][i],1023,y,25)
 	g.box(g.area(684,516,619,107),Color("492334"),DANGER,2,15)
 	g.txt("阵亡会永久失去主控和助战灵兽",994,548,27,DANGER)
 	g.txt("已得装备与星痕保留，穿戴装备退回行囊",994,590,22,g.PAPER)
@@ -86,7 +86,7 @@ static func choices(g):
 		var tint=g.GOLD if gear else g.AQUA
 		g.box(g.area(x-190,196,380,480),Color("35233af7") if gear else Color("172438f7"),tint,3,24)
 		g.box(g.area(x-181,205,362,462),Color.TRANSPARENT,Color(tint,.38),1,18)
-		g.txt("虚空装备   ·   永久" if gear else "强化卡   ·   本局",x,244,22,tint)
+		g.txt("凡阶虚空装备   ·   永久" if gear else "强化卡   ·   本局",x,244,22,tint)
 		g.disk(g.pos(x,344),78,Color(tint,.10),Color(tint,.5),2)
 		for j in 6:
 			var a=g.clock*.24+j*TAU/6
@@ -95,12 +95,15 @@ static func choices(g):
 		g.txt(b.gear_name(prize) if gear else info[0],x,446,31,g.GOLD)
 		if gear:
 			g.txt(b.STAT[b.GEAR_STAT[prize.id%4]]+" +%d"%prize.value+("    稀有词条" if prize.has("rare") else "    三条附加属性"),x,497,23,LILAC)
-			g.txt(b.item_summary(prize),x,540,17,g.PAPER)
+			g.txt(b.item_summary(prize),x,533,17,g.PAPER)
+			if prize.has("perk"):
+				g.txt(b.perk_text(prize),x,560,17,g.AQUA)
 		else:
 			g.txt(info[1],x,501,23,g.PAPER)
 			g.txt("立即生效" if card==2 else "已选 %d 次"%b.rift.cards[card],x,544,21,g.MUTED)
 		g.use_button("choose"+str(i),"收入行囊" if gear else "选取强化",x-134,581,268,66,gear)
-	g.txt("选完奖励即可决定去留" if depth%5==0 else "再过 %d 波可安全离开"%(5-depth%5),720,743,24,g.PAPER)
+	var exit_tip="选完奖励即可决定去留" if depth%5==0 else "再过 %d 波可安全离开"%(5-depth%5)
+	g.txt(exit_tip+"     /     下一波 · "+b.void_pressure(depth+1),720,743,24,g.PAPER)
 
 static func summary(g):
 	var b=g.b

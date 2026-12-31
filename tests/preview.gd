@@ -86,14 +86,14 @@ func run():
 	for i in 14:
 		b.tick(1.0/60,0,true)
 	await shot("play","pursuit")
-	for wave in 3:
-		if wave>0:
+	for wave in 6:
+		if wave>0 and wave%2==0:
 			b.spawn()
 		for f in b.foes:
 			b.strike(f,9999,true)
 		for i in 32:
 			b.tick(1.0/60,0,false)
-		if wave==2:
+		if wave==5:
 			await shot("play","loot")
 		for item in b.ground.duplicate():
 			b.hero=Vector2(item.x-b.scroll_x,b.FLOOR_Y)
@@ -123,7 +123,7 @@ func run():
 	b.stage=4
 	b.begin()
 	b.wave=2
-	b.spawn()
+	b.spawn(1)
 	b.ready=false
 	await shot("play","snowfield")
 	b.give_item(0)

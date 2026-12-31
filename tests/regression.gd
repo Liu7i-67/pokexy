@@ -309,7 +309,7 @@ func field_controls(scene):
 	check(scene.mode=="pause","bag opened from pause returns to pause")
 	scene.toggle_pause()
 	b.wave=2
-	b.spawn()
+	b.spawn(1)
 	for f in b.foes:
 		b.strike(f,9999,true)
 	b.tick(.02,0,false)
@@ -338,6 +338,8 @@ func route_and_loot():
 	advance(b)
 	var origin=Vector2(b.width*.8,b.FLOOR_Y-60)
 	var u=b.individual(2)
+	u.size=0
+	u.bless=-1
 	var eq=b.roll_item(1)
 	var items=[{"type":"gear","item":eq},{"type":"mark","unit":u},{"type":"stone","move":13},
 		{"type":"token","rank":2},{"type":"essence"},{"type":"pill"},{"type":"coin","count":60}]
@@ -357,6 +359,10 @@ func route_and_loot():
 	b.gather(.016)
 	check(b.ground.is_empty() and b.gear==[eq] and b.marks.back()==u and b.tokens[2]==2,"individual and item preserved")
 	check(b.essence==1 and b.stones[1]==1 and b.pills==2 and b.gain==60 and b.coins==60,"one pickup per drop")
+	for f in b.foes:
+		b.strike(f,9999,true)
+	b.tick(.016,0,false)
+	check(b.phase==b.Phase.FIGHT and b.pack==1 and b.wave==0,"reinforcements before travel")
 	for f in b.foes:
 		b.strike(f,9999,true)
 	for i in 150:
@@ -448,7 +454,7 @@ func combat():
 		b.tick(1.0/60,0,false)
 	check(f.lift==0 and f.y==b.FLOOR_Y,"landing")
 	b.wave=2
-	b.spawn()
+	b.spawn(1)
 	f=b.foes[0]
 	f.x=b.hero.x+80
 	b.step=2
@@ -601,6 +607,8 @@ func progression_and_luck():
 	b.team[2].luck=0
 	b.rng.seed=77
 	var counts={}
+	b.primary().size=0
+	b.primary().bless=-1
 	for i in 30000:
 		for drop in b.drops(b.primary(),false):
 			counts[drop.type]=counts.get(drop.type,0)+1
@@ -624,6 +632,9 @@ func lottery():
 		loot.append_array(b.draw_prizes(10))
 	check(loot.size()==1001 and b.coins==0 and b.haul.is_empty(),"ten draws and exact cost")
 	var total=b.pills+b.gear.size()
+	for n in b.plans:
+		total+=n
+	check(total>b.pills+b.gear.size(),"plans in lottery")
 	for count in b.stones:
 		total+=count
 	for rank in [2,3,4]:
@@ -659,7 +670,7 @@ func systems():
 			if item.type=="mark":
 				mark+=1
 	print("100k trials  giant/tiny/hidden/holy/mark ",[huge,small,hidden,holy,mark])
-	check(abs(huge-1000)<140 and abs(small-1000)<140 and abs(hidden-5000)<400 and abs(holy-100)<46 and abs(mark-10000)<470,"probabilities")
+	check(abs(huge-1000)<140 and abs(small-1000)<140 and abs(hidden-5000)<400 and abs(holy-100)<46 and abs(mark-11888)<470,"probabilities")
 	b=Battle.new()
 	b.rng.seed=21
 	b.marks=[sample]
@@ -745,10 +756,13 @@ func tower_and_sales(scene):
 	scene.action("start")
 	check(b.tower and not b.trial and b.blessing==-1,"tower independent of trial")
 	var before=b.export_data()
+	var expected_marks=b.marks.duplicate(true)
 	for floor_index in 125:
 		check(b.phase==b.Phase.FIGHT and b.wave==floor_index and not b.foes.is_empty(),"continuous floors")
 		for foe in b.foes:
 			check(foe.unit.lv==mini(99,floor_index+1) and not foe.boss,"level scaling")
+			if b.form(foe.unit)!="":
+				expected_marks.append(foe.unit)
 			b.strike(foe,999999,true)
 		b.tick(.016,0,false)
 		check(b.ground.is_empty() and b.haul.is_empty() and b.traps.is_empty(),"no tower loot or traps")
@@ -757,7 +771,8 @@ func tower_and_sales(scene):
 	for unit in after.team.size():
 		after.team[unit].xp=before.team[unit].xp
 		after.team[unit].lv=before.team[unit].lv
-	check(after==before and b.wave==125 and not b.ended,"tower leaves inventory and chapters unchanged")
+	before.marks=expected_marks
+	check(after==before and b.wave==125 and not b.ended,"tower grants only special marks and XP")
 	b.grace=0
 	b.hurt(99999)
 	check(scene.mode=="loss","tower defeat")

@@ -86,9 +86,10 @@ const MARK_RATE = 0.10
 const DRAW_COST = 50
 # The menu and the roll share weights out of 100.
 const PRIZES = [
-	{"type":"pill","name":"经验丹","icon":"pill","weight":32},
-	{"type":"stone","name":"随机技能石","icon":"stone0","weight":24},
-	{"type":"gear","name":"随机装备","icon":"gear0","weight":20},
+	{"type":"plan","name":"锻造图纸","icon":"book","weight":10},
+	{"type":"pill","name":"经验丹","icon":"pill","weight":26},
+	{"type":"stone","name":"随机技能石","icon":"stone0","weight":20},
+	{"type":"gear","name":"凡阶装备","icon":"gear0","weight":20},
 	{"type":"token","name":"玄令","icon":"token2","weight":14,"rank":2},
 	{"type":"token","name":"地令","icon":"token3","weight":8,"rank":3},
 	{"type":"token","name":"天令","icon":"token4","weight":2,"rank":4}]
@@ -101,7 +102,23 @@ const VOID_NAMES = ["裂空刃","夜幕甲","星涡佩"]
 var stardust := 0
 var star_ranks := [0,0,0,0,0]
 var void_best := 0
-const SAVE_KEYS = ["stardust","star_ranks","void_best","pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","coins","stage","unlocked","cleared","essence","wins"]
+# A plan upgrades one existing item directly to its named grade.
+const ORE_COST=[0,4,10,20,36]
+const GRADE_POWER=[100,140,195,270,370]
+const PERKS=[
+	["汲血","命中吸取实际伤害的 4% 生命"],
+	["灵潮","命中额外恢复 3 法力"],
+	["追雷","命中有 20% 概率引雷攻击另一目标"],
+	["裂冰","命中有 15% 概率使敌群减速 1 秒"],
+	["收割","对生命不足三成的敌人增伤 25%"],
+	["流光","命中有 25% 概率使战技冷却减少 1 秒"],
+	["星爆","击杀时爆炸，波及附近敌人"],
+	["焰心","战意爆发期间额外增伤 35%"],
+	["天罚","命中有 20% 概率造成双倍伤害"],
+	["涅槃","击杀恢复 6% 生命和 10 战意"]]
+var plans=[0,0,0,0,0]
+var ore=0
+const SAVE_KEYS = ["plans","ore","stardust","star_ranks","void_best","pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","coins","stage","unlocked","cleared","essence","wins"]
 var rng = RandomNumberGenerator.new()
 var coins := 0
 var pills := 0
@@ -213,6 +230,8 @@ func export_data() -> Dictionary:
 func restore(data:Dictionary) -> bool:
 	var migrated=not data.has("team") or data.has("stars") or data.has("claims")
 	pills=0
+	plans=[0,0,0,0,0]
+	ore=0
 	if data.has("team") and not data.team.is_empty():
 		for key in SAVE_KEYS:
 			if data.has(key):
@@ -235,6 +254,9 @@ func restore(data:Dictionary) -> bool:
 			u.luck=rng.randi_range(0,MAX_LUCK)
 			migrated=true
 	for item in gear:
+		if not item.has("grade"):
+			item.grade=0
+			migrated=true
 		if item.owner!=-2 and not item.has("affixes") and not item.has("aspects"):
 			roll_extras(item)
 			migrated=true
@@ -246,6 +268,14 @@ func restore(data:Dictionary) -> bool:
 
 func form(unit):
 	return ("圣" if unit.bless>=0 else "")+("巨灵" if unit.size>0 else ("玲珑" if unit.size<0 else ""))
+
+func form_info(u):
+	var details=[]
+	if u.size!=0:
+		details.append(("巨灵" if u.size>0 else "玲珑")+" 体型%d%% · "%roundi(u.scale*100)+STAT[u.boost]+" +30%")
+	if u.bless>=0:
+		details.append("圣光 "+STAT[u.bless]+" +50%")
+	return "    ".join(details) if details else "普通形态   ·   "+ELEMENT[u.kind]+"系"
 
 func talent(unit):
 	var n=int(unit.hidden)
@@ -375,8 +405,10 @@ func span(id):
 
 func roll_item(id):
 	var limits=span(id)
-	var item={"id":id,"value":rng.randi_range(limits[0],limits[1]),"owner":-1}
+	var item={"id":id,"value":rng.randi_range(limits[0],limits[1]),"owner":-1,"grade":0}
 	roll_extras(item)
+	if rng.randf()<.20:
+		item.perk=rng.randi_range(0,1)
 	return item
 
 func gear_name(item):
@@ -384,8 +416,51 @@ func gear_name(item):
 		return (RARE[item.rare]+"·" if item.has("rare") else "")+VOID_NAMES[item.id%4]
 	return item_name(item.id)
 
-func gear_cap(item):
-	return span(item.id)[1]*(2 if item.has("void") else 1)
+func grade_name(item):
+	return TOKENS[item.get("grade",0)]+"阶"
+
+func gear_cap(item,grade=-1):
+	var base=span(item.id)[1]*(2 if item.has("void") else 1)
+	return roundi(base*GRADE_POWER[item.get("grade",0) if grade<0 else grade]*.01)
+
+func perk_text(item):
+	if not item.has("perk"):
+		return ""
+	var p=PERKS[item.perk]
+	return p[0]+" · "+p[1]
+
+func can_upgrade(idx,rank):
+	if idx<0 or idx>=gear.size() or rank<1 or rank>=TOKENS.size():
+		return false
+	var item=gear[idx]
+	return item.owner!=-2 and not item.get("locked",false) and rank>item.grade and plans[rank]>0 and ore>=ORE_COST[rank]
+
+func upgrade_item(idx,rank):
+	if not can_upgrade(idx,rank):
+		return false
+	var item=gear[idx]
+	plans[rank]-=1
+	ore-=ORE_COST[rank]
+	# Keep the original roll and all spent tempering. Only the combat perk rerolls.
+	item.value+=gear_cap(item,rank)-gear_cap(item)
+	if item.id%4!=3:
+		var pool=range(5)
+		pool.erase(GEAR_STAT[item.id%4])
+		for i in item.affixes:
+			pool.erase(i)
+			item.affixes[i]+=(rank-item.grade)*maxi(1,roundi(AFFIX_HIGH[i]*.25))
+		while item.affixes.size()<mini(3,rank+1):
+			var i=pool.pop_at(rng.randi_range(0,pool.size()-1))
+			item.affixes[i]=rng.randi_range(AFFIX_LOW[i],AFFIX_HIGH[i])+rank*maxi(1,roundi(AFFIX_HIGH[i]*.25))
+	item.grade=rank
+	# Draw from this grade or the previous grade, with a 65% chance of the higher pair.
+	var rarity=rank if rng.randf()<.65 else rank-1
+	item.perk=rarity*2+rng.randi_range(0,1)
+	return true
+
+func roll_plan():
+	var n=rng.randi_range(1,100)
+	return {"type":"plan","rank":1 if n<=55 else (2 if n<=83 else (3 if n<=96 else 4))}
 
 func roll_void_item(depth:int):
 	var id=20+rng.randi_range(0,2)
@@ -463,7 +538,7 @@ func equip(who,idx):
 	return true
 
 func sale_price(idx:int) -> int:
-	if idx<0 or idx>=gear.size() or gear[idx].owner!=-1:
+	if idx<0 or idx>=gear.size() or gear[idx].owner!=-1 or gear[idx].get("locked",false):
 		return 0
 	var item=gear[idx]
 	var base=10+5*floori(item.id/4.0)
@@ -498,7 +573,7 @@ func materials(region):
 		var best=-1
 		for i in gear.size():
 			var item=gear[i]
-			if item.has("void") or item.id!=region*4+slot or item.owner!=-1:
+			if item.has("void") or item.grade>0 or item.get("locked",false) or item.id!=region*4+slot or item.owner!=-1:
 				continue
 			if best<0 or item.value<gear[best].value or (item.value==gear[best].value and item.affixes.size()<gear[best].affixes.size()):
 				best=i
@@ -531,8 +606,12 @@ func drops(u,boss):
 	if boss:
 		items.append({"type":"pill"})
 	var k=u.kind
-	if rng.randf()<drop_rate(MARK_RATE):
+	if form(u)!="" or rng.randf()<drop_rate(MARK_RATE):
 		items.append({"type":"mark","unit":u.duplicate(true)})
+	if rng.randf()<drop_rate(.28 if boss else .045):
+		items.append(roll_plan())
+	if boss or rng.randf()<drop_rate(.26):
+		items.append({"type":"ore","count":3 if boss else 1})
 	# The five token tiers are mutually exclusive. Scale every cumulative
 	# threshold by the same factor to preserve their relative weights.
 	var roll=rng.randf()
@@ -552,7 +631,9 @@ func drops(u,boss):
 func loot_name(drop):
 	match drop.type:
 		"pill": return "经验丹"
-		"mark": return NAMES[drop.unit.kind]+"印记"
+		"plan": return TOKENS[drop.rank]+"阶图纸"
+		"ore": return "灵铁"
+		"mark": return form(drop.unit)+NAMES[drop.unit.kind]+"印记"
 		"token": return TOKENS[drop.rank]+"令"
 		"stone": return MOVES[drop.move][0]+"石"
 		"gear": return item_name(drop.item.id)
@@ -564,6 +645,8 @@ func collect(drop,track_haul=true):
 		"coin":
 			coins+=drop.count
 			return
+		"plan": plans[drop.rank]+=1
+		"ore": ore+=drop.count
 		"pill": pills+=1
 		"mark": marks.append(drop.unit)
 		"token": tokens[drop.rank]+=1
@@ -572,7 +655,7 @@ func collect(drop,track_haul=true):
 		"essence": essence+=1
 		_: return
 	if track_haul:
-		record(loot_name(drop))
+		record(loot_name(drop),drop.get("count",1))
 
 func completed(index:int) -> bool:
 	return index<unlocked or (index==CHAPTERS.size()-1 and cleared)
@@ -589,6 +672,7 @@ func roll_prize() -> Dictionary:
 		if roll>0:
 			continue
 		match prize.type:
+			"plan": return roll_plan()
 			"pill": return {"type":"pill"}
 			"stone": return {"type":"stone","move":12+rng.randi_range(0,stones.size()-1)}
 			"gear": return {"type":"gear","item":roll_item(unlocked*4+rng.randi_range(0,2))}

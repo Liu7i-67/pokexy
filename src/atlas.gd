@@ -28,6 +28,15 @@ var confirm_mark=false
 var discard_index=-1
 var sale_index=-1
 var detail_index=-1
+const GRADE_COLORS=[Color("e2daca"),Color("90eea9"),Color("8edbff"),Color("d3a2ff"),Color("ffd16b")]
+var grade_filter=-1
+var order=0
+var batch=false
+var selected=[]
+var target_grade=1
+var marks_origin=false
+var marks_page=0
+var marks_back="team"
 const DEMO_BEAT=.58
 const SKILL_DEMO=1.22
 var preview_until=-1.0
@@ -83,6 +92,11 @@ func start_journey(number:int,fresh:bool):
 	pick=0
 	preview_until=-1.0
 	confirm_mark=false
+	grade_filter=-1
+	order=0
+	marks_origin=false
+	batch=false
+	selected.clear()
 	chart.reset()
 	chart.reveal(b.SCENES[b.stage])
 	until=0
@@ -118,6 +132,12 @@ func _input(event):
 		if event.pressed and not event.echo:
 			title_menu.key_pressed(event.keycode)
 		return
+	if mode in ["gear","marks"] and event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			var key="prev" if event.button_index==MOUSE_BUTTON_WHEEL_UP else "next"
+			if buttons.has(key):
+				action(key)
+			return
 	if mode!="world" or event is InputEventKey:
 		super._input(event)
 		return
@@ -240,11 +260,15 @@ func draw_screen():
 			txt("装备将退回行囊，放生无法撤销",720,426,21,VoidMenu.DANGER)
 		"stage": stage_info()
 		"detail": equipment_detail()
+		"upgrade_gear": smithy()
+		"marks": imprint_list()
+		"batch_sell":
+			confirm_dialog("出售选中的 %d 件装备？"%selected.size(),"共获得 %d 灵币    ·    确认后无法撤销"%batch_total(),"batch_yes","确认出售")
 		"sell":
 			var item=b.gear[sale_index]
 			var detail=b.STAT[b.GEAR_STAT[item.id%4]]+" +%d    ·    获得 %d 灵币    ·    无法撤销"%[item.value,b.sale_price(sale_index)]
-			confirm_dialog("出售 "+b.gear_name(item)+"？",detail,"sell_yes","确认出售")
-			txt(b.item_summary(item),720,426,20,AQUA)
+			confirm_dialog("出售 "+b.grade_name(item)+" · "+b.gear_name(item)+"？",detail,"sell_yes","确认出售")
+			txt(b.item_summary(item)+("    ·    "+b.PERKS[item.perk][0] if item.has("perk") else ""),720,426,20,AQUA)
 		"boon": boons()
 		"seal": seal()
 		"dex": dex()
@@ -379,7 +403,7 @@ func tower_info():
 	line(748,299,516)
 	for i in 3:
 		art(["fight","team","pouch"][i],777,363+i*88,72)
-		txt(["清场自动登层，敌人逐层升级","主控与助战各获一份击杀经验","不掉落灵币、装备或其他物品"][i],1040,363+i*88,25)
+		txt(["清场自动登层，敌人逐层升级","主控与助战各获一份击杀经验","特殊形态必得印记，其余无掉落"][i],1040,363+i*88,25)
 	txt("随时暂停返回山海图，保留经验",1012,612,23,AQUA)
 	use_button("team","调整阵容",248,661,330,73)
 	use_button("start","进入通天塔",798,661,420,73,true)
@@ -410,7 +434,7 @@ func stage_info():
 	for i in 6:
 		var icon="gear"+str(b.stage*4+i) if i<3 else ["token2","stone"+str(b.STONE[boss]-12),"pill"][i-3]
 		art(icon,790+94*i,444,75)
-	txt("队伍幸运加成    ·    "+drop_bonus(),1024,523,25,AQUA)
+	txt("每阵两波   ·   可获灵铁和图纸   ·   "+drop_bonus(),1024,523,22,AQUA)
 	var mult=b.factor(b.spell()[1],b.ELEMENT[boss])
 	art("move"+str(b.primary().move),900,596,58)
 	art("forward",972,596,45)
@@ -487,7 +511,7 @@ func iv_radar(u,owned=false):
 		txt(a[i],1220,y,23,PAPER)
 
 func seal():
-	heading("契约台","当前印记掉率 %s%%"%String.num(b.drop_rate(b.MARK_RATE)*100,2))
+	heading("契约台","普通形态 %s%%    ·    特殊形态必得"%String.num(b.drop_rate(b.MARK_RATE)*100,2))
 	if b.marks.is_empty():
 		art("seal",720,331,176)
 		txt("暂无印记",720,488,35,GOLD)
@@ -519,12 +543,7 @@ func seal():
 	art("forward",1000,591,42)
 	txt("%.1f%%"%[b.chance(u,rank)*100],1095,591,30,GOLD)
 	use_button("contract","使用"+b.TOKENS[rank]+"令结契",771,637,410,84,true,b.tokens[rank]>0)
-	var special=[]
-	if u.size!=0:
-		special.append(b.STAT[u.boost]+" +30%")
-	if u.bless>=0:
-		special.append(b.STAT[u.bless]+" +50%")
-	txt("   ".join(special),369,714,22,MUTED)
+	txt(b.form_info(u),369,714,19,MUTED)
 
 func combo_demo(k,feet,height,step,beat):
 	pose(k,feet,height,1,combo_frame(k,step,beat))
@@ -628,12 +647,7 @@ func roster():
 	txt(b.form(u)+b.NAMES[u.kind]+"   Lv."+str(u.lv),1035,194,31,GOLD)
 	xp_bar(u,pos(841,217),386)
 	txt(b.talent(u)+"   ·   "+b.basic_style(u.kind),1035,256,23,AQUA)
-	var info=[]
-	if u.boost>=0:
-		info.append(b.STAT[u.boost]+" +30%")
-	if u.bless>=0:
-		info.append(b.STAT[u.bless]+" +50%")
-	txt("  ".join(info) if info.size() else "普通形态   ·   "+b.ELEMENT[u.kind]+"系",1035,286,21,MUTED)
+	txt(b.form_info(u),1035,286,20,MUTED)
 	use_button("lead","当前主控" if who==b.leader else "设为主控",814,310,219,62,who!=b.leader,who!=b.leader,24)
 	use_button("assist","正在助战" if who==b.assist else "设为助战",1048,310,216,62,false,who!=b.leader and who!=b.assist,24)
 	txt("幸运 %d/%d"%[u.luck,b.MAX_LUCK],662,350,22,AQUA)
@@ -654,7 +668,8 @@ func roster():
 	use_button("moves","    "+b.MOVES[u.move][0],548,688,265,58,false,true,22)
 	art("move"+str(u.move),586,717,53)
 	use_button("gear","装备",827,688,191,58,false,true,22)
-	use_button("team_stars","星痕修炼   "+str(b.stardust),1032,688,270,58,false,true,22)
+	use_button("team_stars","星痕修炼",1032,688,128,58,false,true,21)
+	use_button("marks","印记 "+str(b.marks.size()),1173,688,129,58,true,true,21)
 
 func moves():
 	var u=b.team[who]
@@ -693,13 +708,82 @@ func moves():
 		if can:
 			buttons["skill"+str(m)]=area(x,y,383,82)
 
+func imprint_list():
+	heading("灵兽印记","共 %d 枚    ·    特殊形态优先展示"%b.marks.size())
+	var ids=[]
+	for special in [true,false]:
+		for i in range(b.marks.size()-1,-1,-1):
+			if (b.form(b.marks[i])!="")==special:
+				ids.append(i)
+	page=clampi(page,0,maxi(0,ceili(ids.size()/6.0)-1))
+	for j in 6:
+		var n=page*6+j
+		if n>=ids.size():
+			break
+		var i=ids[n]
+		var u=b.marks[i]
+		var x=125+605*(j%2)
+		var y=179+157*floori(j/2.0)
+		band(x,y,585,143,b.form(u)!="")
+		portrait_at(u.kind,pos(x+65,y+70),94)
+		txt(b.form(u)+b.NAMES[u.kind]+"   Lv.%d"%u.lv,x+309,y+32,27,GOLD)
+		txt(b.form_info(u),x+341,y+75,19,PAPER)
+		txt(b.talent(u),x+341,y+111,20,AQUA)
+		art("forward",x+544,y+31,39)
+		buttons["imprint"+str(i)]=area(x,y,585,143)
+	txt("尚无印记，击败特殊形态必得" if ids.is_empty() else "点选印记，前往契约台",385,699,24,AQUA)
+	pager(ceili(ids.size()/6.0),668,836,470)
+
+func batch_total():
+	var total=0
+	for idx in selected:
+		total+=b.sale_price(idx)
+	return total
+
+func smithy():
+	var item=b.gear[detail_index]
+	var r=target_grade
+	heading("锻造升阶","保留淬炼与原有附加属性    ·    重抽战斗词条")
+	equipment_panel(detail_index,128,"锻造原件",false)
+	txt("所需材料",415,548,25,GOLD)
+	art("book",200,605,59)
+	txt(b.TOKENS[r]+"阶图纸  %d / 1"%b.plans[r],341,605,23,AQUA if b.plans[r]>0 else VoidMenu.DANGER)
+	art("supply",487,605,59)
+	txt("灵铁  %d / %d"%[b.ore,b.ORE_COST[r]],604,605,23,AQUA if b.ore>=b.ORE_COST[r] else VoidMenu.DANGER)
+	txt("击杀可得图纸与灵铁，抽奖也可得图纸",415,690,23,MUTED)
+	for i in range(1,5):
+		var x=738+(i-1)*146
+		band(x,177,133,83,r==i)
+		txt(b.TOKENS[i]+"阶",x+66,218,26,GRADE_COLORS[i] if i>item.grade else MUTED)
+		if i>item.grade:
+			buttons["grade"+str(i)]=area(x,177,133,83)
+	var cap=b.gear_cap(item,r)
+	var value=item.value+cap-b.gear_cap(item)
+	txt(b.STAT[b.GEAR_STAT[slot]]+"   +%d   →   +%d"%[item.value,value],1024,312,30,GRADE_COLORS[r])
+	var extras="五行随主属性成长" if slot==3 else "至少 %d 条附加属性"%mini(3,r+1)
+	txt("淬炼上限   %d    ·    %s"%[cap,extras],1024,364,23,AQUA)
+	line(751,405,546)
+	txt("随机一条    ·    本阶 65%    上一阶 35%",1024,446,23,GOLD)
+	for i in 4:
+		var p=b.PERKS[r*2+1-i]
+		txt(p[0]+"  ·  "+p[1],1024,491+i*36,20,GRADE_COLORS[r if i<2 else r-1])
+	var active=b.can_upgrade(detail_index,r)
+	use_button("craft","确认锻造 · "+b.TOKENS[r]+"阶" if active else "材料不足",790,647,462,78,true,active)
+
 func matching():
 	var items=[]
 	for i in b.gear.size():
 		var it=b.gear[i]
-		if it.id%4==slot and it.owner in [-1,who]:
+		if it.id%4==slot and it.owner in [-1,who] and (grade_filter<0 or it.grade==grade_filter):
 			items.append(i)
-	items.sort_custom(func(a,c):return b.gear[a].value>b.gear[c].value)
+	items.sort_custom(func(a,c):
+		if order==2:
+			return a>c
+		var l=b.gear[a]
+		var r=b.gear[c]
+		if order==0 and l.grade!=r.grade:
+			return l.grade>r.grade
+		return l.value>r.value if l.value!=r.value else a>c)
 	return items
 
 func supplies():
@@ -708,15 +792,23 @@ func supplies():
 		items.append(["token"+str(i),b.TOKENS[i]+"令",b.tokens[i]])
 	for i in 8:
 		items.append(["stone"+str(i),b.MOVES[12+i][0]+"石",b.stones[i]])
+	items.append(["supply","灵铁",b.ore])
+	for i in range(1,5):
+		items.append(["book",b.TOKENS[i]+"阶图纸",b.plans[i]])
 	for i in items.size():
-		var x=127+301*(i%4)
-		var y=260+119*floori(i/4.0)
+		var x=127+240*(i%5)
+		var y=254+97*floori(i/5.0)
 		var item=items[i]
 		var owned=item[2]>0
-		band(x,y,282,104,owned)
-		art(item[0],x+56,y+52,82,Color.WHITE if owned else Color("737287"))
-		txt(item[1],x+183,y+34,25,PAPER if owned else MUTED)
-		txt("×%d"%item[2],x+183,y+73,26,GOLD if owned else MUTED)
+		band(x,y,224,88,owned)
+		art(item[0],x+45,y+44,71,Color.WHITE if owned else Color("737287"))
+		txt(item[1],x+147,y+27,22,PAPER if owned else MUTED)
+		txt("×%d"%item[2],x+147,y+62,23,GOLD if owned else MUTED)
+		if bag_return=="" and i==2:
+			buttons["marks"]=area(x,y,224,88)
+	if bag_return=="":
+		txt("点穿戴页的装备查看配方",817,685,23,AQUA)
+		use_button("gear","前往升阶",1077,651,224,67,true)
 
 func equipment_panel(idx,x,title,selected):
 	var mid=x+287
@@ -729,20 +821,22 @@ func equipment_panel(idx,x,title,selected):
 	var item=b.gear[idx]
 	var region_id=floori(item.id/4.0)
 	art("gear"+str(item.id),x+109,291,114)
-	txt(b.gear_name(item),x+345,265,32,GOLD)
+	txt(b.grade_name(item)+" · "+b.gear_name(item),x+345,265,29,GRADE_COLORS[item.grade])
 	txt(("混沌虚空" if item.has("void") else b.CHAPTERS[region_id])+"   ·   "+b.SLOTS[slot],x+345,308,22,PAPER)
-	line(x+34,350,506)
-	txt(b.STAT[b.GEAR_STAT[slot]]+" +%d    ·    淬炼上限 %d"%[item.value,b.gear_cap(item)],mid,379,24,PAPER)
+	line(x+34,339,506)
+	txt(b.STAT[b.GEAR_STAT[slot]]+" +%d    ·    淬炼上限 %d"%[item.value,b.gear_cap(item)],mid,366,22,PAPER)
 	if slot==3:
 		var nature="双五行" if item.aspects.size()==2 else "单五行"
-		txt(nature+"   成长率 %.1f    "%(item.growth*.1)+b.item_summary(item),mid,424,22,AQUA)
-		txt(b.TRAITS[region_id],mid,469,23,GOLD)
+		txt(nature+"   成长率 %.1f    "%(item.growth*.1)+b.item_summary(item),mid,402,20,AQUA)
+		txt(b.TRAITS[region_id],mid,439,21,GOLD)
 	else:
-		txt(b.item_summary(item),mid,424,23,AQUA)
+		txt(b.item_summary(item),mid,402,22,AQUA)
 		if item.has("rare"):
-			txt("稀有 · "+b.RARE[item.rare]+"    "+b.STAT[item.rare]+" +%d（已计入）"%(3*b.STAR_STEP[item.rare]),mid,469,22,GOLD)
+			txt("稀有 · "+b.RARE[item.rare]+"    "+b.STAT[item.rare]+" +%d（已计入）"%(3*b.STAR_STEP[item.rare]),mid,439,21,GOLD)
 		else:
-			txt("附加属性  ×%d    ·    淬炼保留"%item.affixes.size(),mid,469,21,MUTED)
+			txt("附加属性  ×%d    ·    淬炼保留"%item.affixes.size(),mid,439,20,MUTED)
+	if item.has("perk"):
+		txt(b.perk_text(item),mid,476,20,GRADE_COLORS[item.grade])
 
 func equipment_detail():
 	var u=b.team[who]
@@ -763,8 +857,13 @@ func equipment_detail():
 		var col=AQUA if diff>0 else (Color("ff9980") if diff<0 else PAPER)
 		txt("%d  →  %d"%[before[i],after[i]],x,581,26,col)
 		txt("%+d"%diff if diff else "持平",x,617,21,col if diff else MUTED)
-	use_button("back_detail","回到列表",390,658,302,74)
-	use_button("wear"+str(detail_index),"卸下" if removing else ("穿戴" if worn<0 else "替换装备"),748,658,302,74,true)
+	var item=b.gear[detail_index]
+	var locked=item.get("locked",false)
+	use_button("back_detail","回到列表",128,658,248,74)
+	use_button("lock_item","解锁" if locked else "锁定",396,658,212,74)
+	if bag_return=="":
+		use_button("upgrade_gear","已至天阶" if item.grade==4 else "锻造升阶",628,658,300,74,false,item.grade<4 and not locked)
+	use_button("wear"+str(detail_index),"卸下" if removing else ("穿戴" if worn<0 else "替换装备"),948,658,363,74,true)
 
 func inspect_item(idx):
 	if idx<0 or idx>=b.gear.size() or b.gear[idx].owner not in [-1,who]:
@@ -785,16 +884,17 @@ func equipment():
 		var left_x=128+step*j
 		var active=tabs[j]==mode
 		band(left_x,165,step-14,76,active)
-		art(["armor","supply","armory","jar"][j],left_x+step*.5-(65 if active else 7),203,72)
-		if active:
-			txt(["穿戴","物品","藏器录","炼宝炉"][j],left_x+step*.5+30,203,25,GOLD)
+		art(["armor","supply","armory","jar"][j],left_x+step*.5-60,203,63)
+		txt(["穿戴","物品","藏器录","炼宝炉"][j],left_x+step*.5+30,203,25,GOLD if active else PAPER)
 		buttons[tabs[j]]=area(left_x,165,step-14,76)
 	if mode=="supply":
 		supplies()
 		return
 	if mode=="gear":
 		portrait_at(u.kind,pos(227,331),147)
-		txt(b.NAMES[u.kind]+"  Lv."+str(u.lv),444,321,30,GOLD)
+		txt(b.NAMES[u.kind]+"  Lv."+str(u.lv),444,285,28,GOLD)
+		var stat=b.GEAR_STAT[slot]
+		txt(b.STAT[stat]+"  %d"%b.loadout_stats(u,field and (who==b.leader or b.in_void()))[stat],444,325,22,AQUA)
 		if field:
 			use_button("swap_target","助战" if who==b.leader else "主控",332,353,230,58,false,b.assist>=0,23)
 		else:
@@ -806,42 +906,60 @@ func equipment():
 			var icon="gear"+str(b.gear[item].id) if item>=0 else ["sword","armor","ring","relic"][i]
 			art(icon,175,y+33,62,Color.WHITE if item>=0 else Color("b09bb4"))
 			if item>=0:
-				txt(b.gear_name(b.gear[item])+" +"+str(b.gear[item].value),377,y+32,25,GOLD)
+				txt(b.TOKENS[b.gear[item].grade]+" · "+b.gear_name(b.gear[item])+" +"+str(b.gear[item].value),380,y+32,22,GRADE_COLORS[b.gear[item].grade])
 			else:
 				txt(b.SLOTS[i],377,y+32,24,MUTED)
 			buttons["slot"+str(i)]=area(127,y,449,66)
 		var items=matching()
-		var stat=b.GEAR_STAT[slot]
 		var stat_icon=["sword","armor","hp","mp"][slot]
-		txt("点装备看对比",713,275,21,AQUA)
-		art(stat_icon,837,275,43)
-		txt("%d"%b.loadout_stats(u,field and (who==b.leader or b.in_void()))[stat],895,275,26,GOLD)
-		txt(b.SLOTS[slot]+"   ×"+str(items.size()),1066,275,24,MUTED)
+		page=clampi(page,0,maxi(0,ceili(items.size()/4.0)-1))
+		txt(b.SLOTS[slot]+" ×"+str(items.size()),680,276,21,MUTED)
+		use_button("filter","全部品阶" if grade_filter<0 else b.TOKENS[grade_filter]+"阶",761,249,160,54,false,true,21)
+		use_button("sort",["品阶优先","主属性","最新获得"][order],934,249,161,54,false,true,21)
+		use_button("batch","退出多选" if batch else "批量出售",1107,249,197,54,batch,true,21)
 		for j in 4:
 			if j+page*4>=items.size():
 				break
 			var id=items[j+page*4]
 			var item=b.gear[id]
 			var y=307+j*88
-			band(616,y,688,78,item.owner==who)
-			art("gear"+str(item.id),662,y+39,68)
-			txt(b.gear_name(item),777,y+23,22,VoidMenu.LILAC if item.has("void") else GOLD)
-			art(stat_icon,889,y+23,39)
-			txt("+"+str(item.value),947,y+23,25)
-			txt(b.item_summary(item),848,y+57,17 if item.has("void") else 19,AQUA)
-			buttons["detail"+str(id)]=area(616,y,385,78)
-			if item.owner==-1:
-				use_button("sell"+str(id),"出售 %d币"%b.sale_price(id),1003,y+9,164,60,false,true,22)
+			var locked=item.get("locked",false)
+			band(616,y,688,78,id in selected if batch else item.owner==who)
+			art("gear"+str(item.id),659,y+39,65)
+			if locked:
+				art("lock",681,y+56,32)
+			txt(b.TOKENS[item.grade]+" · "+b.gear_name(item),804,y+23,21,GRADE_COLORS[item.grade])
+			art(stat_icon,927,y+23,35)
+			txt("+"+str(item.value),974,y+23,22)
+			var desc=b.item_summary(item)
+			if item.has("perk"):
+				desc=b.PERKS[item.perk][0]+"  /  "+desc
+			txt(desc,844,y+56,16 if desc.length()>22 else 18,AQUA)
+			if batch:
+				if b.sale_price(id)>0:
+					buttons["select"+str(id)]=area(616,y,688,78)
+					art("check" if id in selected else "coin",1090,y+39,47)
+					txt("%d 灵币"%b.sale_price(id),1204,y+39,23,GOLD)
+				else:
+					txt("已穿戴" if item.owner==who else "已锁定",1150,y+39,22,MUTED)
 			else:
-				txt("已穿戴",1085,y+39,22,AQUA)
-			menu_icon("wear"+str(id),"remove" if item.owner==who else "wear",area(1184,y+2,103,74))
+				buttons["detail"+str(id)]=area(616,y,395,78)
+				if item.owner==-1 and not locked:
+					use_button("sell"+str(id),"出售 %d币"%b.sale_price(id),1015,y+9,152,60,false,true,21)
+				else:
+					txt("已穿戴" if item.owner==who else "已锁定",1091,y+39,22,AQUA)
+				menu_icon("wear"+str(id),"remove" if item.owner==who else "wear",area(1184,y+2,103,74))
 		if items.is_empty():
 			art(["sword","armor","ring","relic"][slot],955,393,93,Color("9d8197"))
 			txt("暂无可用"+b.SLOTS[slot],955,483,25,MUTED)
-			if not field:
+			if grade_filter>=0:
+				use_button("unfilter","显示全部品阶",817,525,290,72,true)
+			elif not field:
 				use_button("index","查看获取途径",817,525,290,72,true)
 		var worn=u.worn[slot]
-		if worn>=0:
+		if batch:
+			use_button("sell_many","出售 %d 件 · %d币"%[selected.size(),batch_total()],615,676,244,59,true,not selected.is_empty(),21)
+		elif worn>=0:
 			var target=b.gear[worn]
 			var price=b.temper_cost(target)
 			var capped=target.value>=b.gear_cap(target)
@@ -879,8 +997,9 @@ func equipment():
 					n+=1
 			else:
 				txt("缺少闲置装备",x,502,22,MUTED)
-		txt("消耗上方三件闲置装备，优先选主属性最低的同套装备",896,599,21)
-		use_button("make","合成  "+b.item_name(region*4+3),668,632,470,82,true,not mats.has(-1))
+		txt("仅消耗未锁定的闲置凡阶装备，优先选主属性最低的三件",896,599,21)
+		use_button("make","合成  "+b.item_name(region*4+3),509,632,390,82,true,not mats.has(-1))
+		use_button("gear","去行囊选装备升阶",919,632,368,82)
 
 func draw_machine(spinning):
 	var center=pos(376,362)
@@ -936,6 +1055,8 @@ func starburst(at,radius,t,color):
 			draw_line(tip-Vector2.RIGHT*size_px,tip+Vector2.RIGHT*size_px,Color(PAPER,alpha),3,true)
 
 func prize_color(drop):
+	if drop.type=="plan":
+		return GRADE_COLORS[drop.rank]
 	if drop.type=="token":
 		return [Color("bcabff"),Color("ff947e"),GOLD][drop.rank-2]
 	return {"pill":AQUA,"stone":Color("7fcaff"),"gear":Color("e9abff")}[drop.type]
@@ -982,7 +1103,7 @@ func reveal_prizes(elapsed):
 				continue
 		var scale_px=1+pow(t-1,3)*2.7+pow(t-1,2)*1.7
 		var size_px=149 if single else 83
-		var rare=drop.type=="token" and drop.rank>=3
+		var rare=drop.type in ["token","plan"] and drop.rank>=3
 		if single or rare:
 			var radius=123 if single else 49
 			for j in 12:
@@ -1022,12 +1143,13 @@ func lottery():
 		for i in b.PRIZES.size():
 			var prize=b.PRIZES[i]
 			var x=617+346*(i%2)
-			var y=260+94*floori(i/2.0)
-			band(x,y,331,82)
+			var y=248+84*floori(i/2.0)
+			band(x,y,331,78)
 			art(prize.icon if prize.type!="gear" else "gear"+str(b.unlocked*4),x+47,y+41,68)
 			txt(prize.name,x+151,y+41,24)
 			txt("%d%%"%prize.weight,x+278,y+41,25,GOLD)
-		txt("装备来自"+b.CHAPTERS[b.unlocked]+"   ·   幸运值不影响抽奖",956,577,23,AQUA)
+		txt("图纸   黄 55%   玄 28%   地 13%   天 4%",1131,537,18,AQUA)
+		txt("装备来自"+b.CHAPTERS[b.unlocked]+"   ·   幸运值不影响抽奖",956,602,21,AQUA)
 	else:
 		reveal_prizes(clock-spin_start)
 	for i in 2:
@@ -1069,7 +1191,14 @@ func reward_icon(tag):
 	if tag=="雷晶":
 		return "essence"
 	if tag.ends_with("印记"):
-		return portrait(b.NAMES.find(tag.trim_suffix("印记")))
+		for i in b.NAMES.size():
+			if tag.ends_with(b.NAMES[i]+"印记"):
+				return portrait(i)
+		return "seal"
+	if tag.ends_with("图纸"):
+		return "book"
+	if tag=="灵铁":
+		return "supply"
 	if tag.ends_with("令"):
 		return "token"+str(b.TOKENS.find(tag.right(2).left(1)))
 	for i in 8:
@@ -1156,6 +1285,8 @@ func result():
 
 
 func go(screen):
+	batch=false
+	selected.clear()
 	mode=screen
 	page=0
 	clear_input()
@@ -1179,6 +1310,28 @@ func toggle_pause():
 		return
 	if mode=="world":
 		return_to_title()
+		return
+	if mode=="upgrade_gear":
+		inspect_item(detail_index)
+		return
+	if mode=="batch_sell":
+		mode="gear"
+		buttons.clear()
+		return
+	if mode=="gear" and batch:
+		batch=false
+		selected.clear()
+		buttons.clear()
+		return
+	if mode=="marks":
+		go(marks_back)
+		if mode=="team":
+			page=floori(who/5.0)
+		return
+	if mode=="seal" and marks_origin:
+		marks_origin=false
+		go("marks")
+		page=marks_page
 		return
 	if mode=="detail":
 		mode="gear"
@@ -1252,6 +1405,55 @@ func action(key):
 				slot=0
 				region=b.stage
 				go("gear")
+		"marks":
+			if bag_return=="":
+				marks_back=mode
+				go("marks")
+		"unfilter":
+			grade_filter=-1
+		"filter":
+			var grades=[-1]
+			for item in b.gear:
+				if item.owner in [-1,who] and item.id%4==slot and item.grade not in grades:
+					grades.append(item.grade)
+			grades.sort()
+			grade_filter=grades[(grades.find(grade_filter)+1)%grades.size()]
+			page=0
+			selected.clear()
+		"sort":
+			order=(order+1)%3
+			page=0
+		"batch":
+			batch=not batch
+			selected.clear()
+		"sell_many":
+			if mode=="gear" and batch and not selected.is_empty():
+				mode="batch_sell"
+		"batch_yes":
+			if mode=="batch_sell":
+				var paid=0
+				for id in selected:
+					paid+=b.sell(id)
+				selected.clear()
+				batch=false
+				close_sale()
+				tell("出售成功    灵币 +%d"%paid)
+		"lock_item":
+			if mode=="detail":
+				var item=b.gear[detail_index]
+				item.locked=not item.get("locked",false)
+				tell("已锁定，禁止出售和锻造" if item.locked else "已解锁")
+		"upgrade_gear":
+			if mode=="detail" and bag_return=="" and b.gear[detail_index].grade<4:
+				target_grade=b.gear[detail_index].grade+1
+				mode="upgrade_gear"
+		"craft":
+			if mode=="upgrade_gear" and bag_return=="" and b.upgrade_item(detail_index,target_grade):
+				grade_filter=-1
+				page=floori(matching().find(detail_index)/4.0)
+				inspect_item(detail_index)
+				sound("coin")
+				tell("锻造成功    "+b.grade_name(b.gear[detail_index])+" · "+b.gear_name(b.gear[detail_index]))
 		"sell_yes":
 			if mode=="sell":
 				var price=b.sell(sale_index)
@@ -1366,6 +1568,7 @@ func action(key):
 				who=b.leader
 				region=b.stage
 			if key=="seal":
+				marks_origin=false
 				pick=0
 				rank=4 if b.tokens[4]>0 and b.team.size()==1 else 0
 			go(key)
@@ -1407,6 +1610,7 @@ func action(key):
 			if crafted>=0:
 				sound("coin")
 				slot=3
+				grade_filter=-1
 				go("gear")
 				page=floori(matching().find(crafted)/4.0)
 				inspect_item(crafted)
@@ -1457,11 +1661,29 @@ func action(key):
 					else:
 						b.stage=num
 						go("stage")
+				"imprint":
+					if mode=="marks" and num<b.marks.size():
+						marks_origin=true
+						marks_page=page
+						pick=num
+						rank=0
+						go("seal")
+				"grade":
+					if mode=="upgrade_gear" and num>b.gear[detail_index].grade and num<5:
+						target_grade=num
+				"select":
+					if batch and mode=="gear" and b.sale_price(num)>0:
+						if num in selected:
+							selected.erase(num)
+						else:
+							selected.append(num)
 				"detail": inspect_item(num)
 				"slot":
+					var same_slot=slot==num
 					slot=num
 					page=0
-					if b.team[who].worn[slot]>=0:
+					selected.clear()
+					if same_slot and not batch and b.team[who].worn[slot]>=0:
 						inspect_item(b.team[who].worn[slot])
 				"boon":
 					b.blessing=num
