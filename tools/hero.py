@@ -147,15 +147,19 @@ def body(phase=0,mode="idle",n=0):
         back=(-46,-76)
         face="blink"
     elif mode=="attack":
-        angle=[[-66,-28,-1,13],[13,-2,-38,-65],[-50,-16,3,9]][n][int(phase)]
-        v=[.38,1,.94,.6][int(phase)]
-        dx,dy,lean=(13+5*n)*v,(4+3*n)*v,13*v
-        hand=(47+v*(16+n*10),-64+sin(angle*pi/180)*14)
-        back=(-48*v,-46-12*v)
-        left=(-32-6*n,0,9)
-        right=(22+7*n,0,0)
+        # Shoulder cut, straight thrust and an upward lantern hook.
+        angle,hand,dx,dy,lean,scarf=[
+            [(-69,(55,-76),-5,-3,-9,-8),(-14,(73,-69),17,3,15,13),
+             (16,(69,-61),18,9,18,26),(-15,(53,-64),8,3,7,12)],
+            [(-7,(34,-58),-10,7,-12,-6),(1,(97,-66),24,4,18,19),
+             (-3,(85,-66),19,4,16,14),(-21,(55,-61),5,1,4,3)],
+            [(14,(53,-45),-7,16,10,6),(-19,(94,-64),21,2,9,25),
+             (-54,(81,-89),15,-9,-7,33),(-68,(57,-74),4,-3,-4,14)],
+        ][n][int(phase)]
+        back=(-44-dx*.42,-50-lean*.65)
+        left=(-33-5*n,0,10)
+        right=(22+7*n,-9 if n==2 and phase==2 else 0,-9 if n==2 else 0)
         face="attack"
-        scarf=16
     def limb(a,b,thick,col):
         d=f"{a[0]} {a[1]} L{b[0]} {b[1]}"
         return p(d,"-",ink,thick+7)+p(d,"-",col,thick)

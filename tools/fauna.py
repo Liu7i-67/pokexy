@@ -4,6 +4,7 @@ joints; the atlas is generated from the same drawings as the journal and portrai
 Run python tools/fauna.py. No external images required.
 """
 from pathlib import Path
+from attacks import Attack
 from PIL import Image, ImageDraw, ImageOps
 from paint import g, at, p, r, e, grad
 import math, io, resvg_py
@@ -66,23 +67,27 @@ def leaf(x,y,z,a,fill='@grass'):
     s+=p('-1 -6Q-15 -37 1 -78Q20 -31 -1 -6', 'ecff88','-',1,.47)
     s+=L('0 -5Q-4 -34 0 -64M-2 -24L10 -39M-2 -39L-12 -47','116746',3)
     return at(x,y,s,z,a)
+def joint(original, first, second, third):
+    """Override one articulated part during a combo, in wind-up/contact/follow/return order."""
+    return hit.sample(first,second,third) if hit else original
+
 def sprout(adult):
     # Leaf-eared seed courier. The curled seedling tail becomes a flower parasol.
     s=''
     if adult:
         for i in range(9):
-            a=40*i+flare*14+breath*2
+            a=40*i+joint(flare*14+breath*2,[-5,9,17,4],[16,-21,-35,-38],[-13,23,54,76])
             petal=P('-7 0Q-49 -48 -28 -84L-7 -115L3 -105L14 -116Q52 -74 21 -25L9 1Z','@rose',4)
             petal+=p('-6 -5Q-24 -60 -7 -102L3 -84L14 -105Q33 -60 4 -4','f8465b')
             petal+=p('-2 -32Q-12 -56 -4 -79Q11 -58 -2 -32',gold)
-            s+=at(127,113,petal,.97+flare*.07,a)
+            s+=at(127,113,petal,joint(.97+flare*.07,[.81,.97,1,.97],[.96,.88,.98,.97],[.67,1.07,1.12,.99]),a)
         s+=E(127,113,65,65,'@gold',5)
         s+=leaf(99,181,.96,-82+stride*7,'@jade')+leaf(114,175,.83,-115+stride*9)
     else:
         tail=P('126 180Q72 225 31 181C-3 146 16 85 67 95C83 98 94 108 91 130Q73 155 48 140Q66 175 110 141Z','@leaf',6)
         tail+=p('26 162Q4 130 37 108Q53 94 74 107Q41 100 36 130Q31 160 68 176L53 179L78 191Q42 187 26 162','b4eb42')
         tail+=L('77 112Q42 97 43 136Q47 158 72 163','f9ffae',5)
-        s+=turn(tail,110,176,5*breath+9*stride-12*flare)
+        s+=turn(tail,110,176,joint(5*breath+9*stride-12*flare,[-20,25,13,4],[18,-28,-11,0],[21,-33,-22,-8]))
     s+=foot(113-18*stride,225-step_a,.98,16*stride)+foot(184+17*stride,225-step_b,.87,-15*stride)
     torso=P('123 134Q72 166 97 197Q115 218 168 205Q212 200 196 145Z','@leaf')
     torso+=e(160,175,31,28,'@light')+p('144 191Q137 175 148 167Q145 179 154 183Q156 165 173 161Q176 186 154 196Z','8bc533')
@@ -97,7 +102,7 @@ def sprout(adult):
     if adult:
         stalk+=leaf(238,150,.57,71,'@jade')+leaf(238,145,.59,38)
         stalk+=E(230,147,17,16,'@berry',4)+e(226,141,6,5,ivory)
-    s+=turn(P("182 164Q195 156 218 166L219 184L181 186Z","@leaf",4)+stalk+paw(219,176,.92,-41),210,188,-16+40*flare+stride*7)
+    s+=turn(P("182 164Q195 156 218 166L219 184L181 186Z","@leaf",4)+stalk+paw(219,176,.92,-41),210,188,joint(-16+40*flare+stride*7,[-32,43,68,6],[-29,25,19,-4],[71,13,-21,-12]))
     if not adult:s+=paw(103+dx+stride*12,181+dy,1.01,11+stride*24)
     # Seed mask, cheeks and bud-shaped brows stay through evolution.
     face=leaf(156,79,.86,33+4*breath+11*flare)
@@ -133,6 +138,15 @@ def storm(adult):
             w+=p('-76 -35L-19 2L-42 -1L-22 22L-62 -5L-43 -3Z','ffdd65')
             w+=L('-52 30Q-52 3 -74 -20','4f1b55',3)
         ang=18*breath+26*stride+27*coil-36*flare
+        if hit:
+            if adult:
+                ang=joint(ang,[22,-44,-57,-14],[-28,9,17,5],[36,-9,-29,-4])
+                if far and hit.step==1:
+                    ang=-ang-19
+            else:
+                ang=joint(ang,[14,-29,-42,-9],[-39,12,26,7],[27,-52,-68,-19])
+                if far and hit.step==1:
+                    ang=-ang-11
         return at(182 if far else 113,109 if far else 118,flip(w) if far else w,.73 if far else .89,-ang if far else ang)
     s+=wing(True)+P('126 118Q86 164 100 192L111 186L96 219L121 212L110 231L154 197Q190 198 195 144Z','@night')
     s+=P('101 212L124 193L125 202L151 188L113 224L120 207Z','@gold',3)
@@ -169,6 +183,10 @@ def storm(adult):
 
 def draw(key,frame=0):
     global frame_ix,blink,fierce,cast,dx,dy,angle,step_a,step_b,breath,stride,coil,flare
+    global hit
+    hit = Attack(*divmod(frame-12,4)) if frame>=12 else None
+    if hit:
+        frame = (5,6,7,9)[hit.phase]
     frame_ix=frame
     blink=frame in [2,8]
     fierce=frame in [5,6,7,9,10,11]
@@ -182,10 +200,22 @@ def draw(key,frame=0):
     dx=[0,0,0,4,5,-9,13,6,-7,0,4,-2][frame]
     dy=[0,-4,2,-5,-5,12,-2,4,6,-1,0,-4][frame]
     angle=[-3,0,0,6,2,-11,9,4,-14,3,-6,5][frame]
-    if key in ['bud','bloom']:return sprout(key=='bloom')
-    if key=='volt':return zoom(storm(True),150,112,.91,.96)
-    if key=='dusk':return storm(False)
-    return globals()[key]()
+    if hit:
+        # Settle the face and weight separately from articulated weapons.
+        dx=joint(dx,[-5,6,3,1],[-4,4,6,1],[-6,7,5,0])
+        dy=joint(dy,[4,0,3,1],[0,3,1,0],[9,-2,-4,0])
+        angle=joint(angle,[-9,6,11,3],[8,-8,-5,-1],[11,-10,-14,-3])
+        stride=joint(stride,[0,.5,.25,0],[.3,-.6,-.35,0],[-.3,.7,.5,.1])
+        flare=joint(flare,[0,.68,.3,.1],[.2,.85,.52,.1],[0,1,.74,.18])
+    if key in ['bud','bloom']:
+        figure=sprout(key=='bloom')
+    elif key=='volt':
+        figure=zoom(storm(True),150,112,.91,.96)
+    elif key=='dusk':
+        figure=storm(False)
+    else:
+        figure=globals()[key]()
+    return hit.body(key,figure) if hit else figure
 
 def raster(s,z=1):
     data=f'<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="-90 -70 480 360" stroke-linecap="round" stroke-linejoin="round"><defs>{defs}</defs>{s}</svg>'
@@ -216,7 +246,9 @@ def warden():
     s+=P('92 135L141 149L210 121L191 169L155 194L113 166Z','@stone',4)
     s+=P('110 135L156 157L195 136L179 169L154 183L123 164Z','@gold',4)+gem(155,169,1.22,'@berry')
     s+=P('184 110L217 99L247 126L243 169L194 147Z','@stone')
-    s+=at(233-flare*39,153+dy,flip(bracer()),1,-12-28*coil)
+    rear_x=joint(233-flare*39,[221,195,190,221],[246,206,199,222],[184,232,214,215])
+    rear_y=joint(153+dy,[149,155,157,152],[73,168,181,155],[169,143,157,152])
+    s+=at(rear_x,rear_y,flip(bracer()),1,-12-28*coil)
     # Horned stone-lion face, one ear and a single chipped brow.
     face=P('83 57L72 23Q103 27 113 40L142 11L172 26L181 16L204 45L227 35L220 66L237 83L225 93L235 113L211 116L195 141L166 152L144 145L126 155L115 139L90 144L95 125L67 111L79 96L54 81Z','@slate',6)
     face+=P('93 59L114 40L165 29L196 47L213 78L213 105L192 131L137 131L104 116L90 91Z','@stone',4)
@@ -243,12 +275,17 @@ def warden():
     # Fist draws back before the heavy strike, with shoulder rotating separately.
     x=67-13*coil+186*flare+29*int(frame_ix==7)+11*stride
     y=168+14*coil-7*flare+8*stride
-    s+=P(f'92 114L117 139L{x+16} {y+18}L{x-13} {y-14}L46 128Z','@slate')
+    x=joint(x,[55,251,176,84],[48,201,166,84],[97,259,266,98])
+    y=joint(y,[163,145,159,167],[61,178,178,154],[177,118,66,145])
+    if hit and hit.step==2 and hit.phase in (1,2):
+        s+=P(f'70 132L178 147L{x-10} {y-18}L{x+4} {y+18}L185 186L73 163Z','@slate')
+    else:
+        s+=P(f'92 114L117 139L{x+16} {y+18}L{x-13} {y-14}L46 128Z','@slate')
     s+=at(76,126,P('-43 -10L-22 -30L10 -33L37 -10L23 22L-37 21Z','@stone')+p('-35 -8L-22 -25L6 -28L-17 -20L-29 -4Z','c9d1c0')+P('-41 -2L-20 9L28 5L30 18L-26 22L-44 12Z','@gold',3.5),1,angle)
     return s+at(x,y,bracer(),1.22,-12-32*coil+31*flare)
 def koi():
     # Porcelain kettle: the tail pours into the lid and the spout fires.
-    a=9*stride+5*breath-28*coil+24*flare
+    a=joint(9*stride+5*breath-28*coil+24*flare,[-9,17,26,8],[35,-43,-31,-7],[-27,38,29,7])
     s=turn(P('96 145Q28 135 23 188Q3 166 27 136L12 139Q10 111 34 106Q4 90 12 50Q38 74 65 74Q106 73 89 137Z','@pond')
          +p('19 64Q28 86 57 91L28 89L43 103L30 101L55 117L17 129Q20 114 44 112Q22 98 19 64',ivory)
          +p('54 83Q103 88 78 141L64 119Q86 129 69 108Q83 100 54 83','@berry')
@@ -261,7 +298,7 @@ def koi():
     s+=L('94 98Q123 85 151 90Q186 94 207 76','299aba',3.3)
     lid=P('97 51Q129 23 151 29Q183 24 199 48L203 56Q132 69 92 61Z','@pond',5)
     lid+=P('95 52Q153 55 200 45L203 55Q163 69 93 61Z','@gold',3)+E(146,28,13,12,'@berry',4)+e(142,24,5,3,white)
-    s+=at(0,-8*flare+3*breath,turn(lid,103,55,-6*coil))
+    s+=at(0,joint(-8*flare+3*breath,[0,-6,-3,0],[0,-8,-6,0],[0,-15,-19,-3]),turn(lid,103,55,joint(-6*coil,[0,-5,2,0],[5,-7,-2,0],[0,-19,-12,3])))
     s+=P('76 119Q105 87 177 95Q208 81 239 95Q259 111 256 140Q272 172 223 190Q143 218 105 169Q79 149 58 153L66 119Z','@pond',5.6)
     s+=p('96 151Q147 182 176 161Q216 139 253 145Q260 180 212 190Q138 210 96 151','@light')
     s+=P('165 124Q174 85 213 89L229 77L225 91L243 87L238 100L255 101L245 117Q211 106 195 132Z','@berry',4)
@@ -293,7 +330,9 @@ def bell():
     head+=iris(229,137,.95,'ffa93e')+iris(266,132,.56,'ffb733',True)+L('238 168Q255 166 266 155',ink,3)
     head+=p('248 145L254 150L248 149 M266 144L269 145L264 147Z',ink)
     head+=p('200 143L212 140L214 146L202 151Z M190 155L197 152L202 158L197 163Z',gold)
-    s+=at(dx+14*flare-9*coil,dy,turn(head,183,163,angle))
+    neck=joint(dx+14*flare-9*coil,[-25,20,10,0],[0,-43,-31,-12],[-36,21,16,1])
+    nod=joint(angle,[-9,4,10,3],[7,11,5,0],[13,-16,-23,-5])
+    s+=at(neck,dy,turn(head,183,163,nod))
     shell=E(111,43,32,29,'@bronze')+E(111,43,16,15,'184856',4)
     shell+=P('24 152Q42 137 42 93Q50 45 95 47L132 44Q180 47 187 89Q189 122 206 141L199 165Q95 202 19 166Z','@bronze',6)
     shell+=p('53 100Q57 61 100 54L135 51L99 60Q63 73 62 120Z','fff3a4')
@@ -305,13 +344,13 @@ def bell():
     for x,y in [(74,83),(111,81),(148,74)]:shell+=E(x,y,7,7,'@gold',2.5)+e(x-2,y-2,2,2,white)
     shell+=P('90 47Q79 20 94 18L108 32L128 16Q144 28 125 48Z','@berry',3.7)
     shell+=at(106,44,cord(0,0,1.25),1,-20-13*breath+21*stride)
-    shell+=at(105,169,E(0,12,13,14,'@gold',4)+L('-6 14L8 14 M0 14V23',ink,3),1,24*stride+28*flare)
-    return s+at(0,dy*.57,turn(shell,110,154,angle*.57))
+    shell+=at(105,169,E(0,12,13,14,'@gold',4)+L('-6 14L8 14 M0 14V23',ink,3),1,joint(24*stride+28*flare,[-19,34,19,4],[37,-62,-41,16],[-54,55,32,-9]))
+    return s+at(0,dy*.57,turn(shell,110,154,joint(angle*.57,[-5,6,3,1],[-12,22,15,3],[9,-16,-22,-7])))
 
 
 def crane():
     # A red-crowned courier. The beak holds a bamboo reed, and its wing is a fan.
-    arc=13*stride+7*breath+19*coil-19*flare
+    arc=joint(13*stride+7*breath+19*coil-19*flare,[9,-16,-23,-4],[-21,25,34,10],[24,-35,-43,-13])
     feathers=P('0 0Q-84 -5 -129 -54Q-108 -50 -89 -57L-115 -82Q-90 -77 -73 -82L-104 -112L-65 -103L-74 -139Q-14 -106 4 -39Z','@night',5.5)
     feathers+=p('-13 -20L-87 -49L-75 -56L-21 -37L-83 -74L-67 -79L-18 -52L-62 -98L-43 -94L-6 -63Z','@wind')
     feathers+=P('10 -12Q-7 -6 -29 -17Q-72 -28 -89 -48L-48 -44L-81 -66L-48 -63L-73 -89L-39 -79L-48 -107Q6 -80 10 -12Z','@snow',4)
@@ -333,7 +372,7 @@ def crane():
     face+=P('220 60L237 49L285 70L237 77L219 71Z','@gold',4)+L('220 65L277 70',ink,2.5)
     face+=iris(205,61,.96,'ec5824')+p('177 83L190 73L183 84L192 81L190 87Z','ea6645')
     face+=L('255 70Q249 99 214 119',ink,4)+at(249,91,leaf(0,0,.48,-134,'@grass'),.99,arc*.35)
-    s+=at(dx*.6,dy*.6,turn(face,187,83,angle*.5))
+    s+=at(dx*.6,dy*.6,turn(face,187,83,joint(angle*.5,[-14,15,19,3],[7,-12,-8,-1],[-8,4,9,2])))
     s+=at(133,149,feathers,1,arc-6)
     s+=gem(124,124,.78,'@berry')
     return s
@@ -367,10 +406,13 @@ def frost():
     cup+=p('181 184L201 191L194 190L213 202L227 185L226 200L247 172L229 180Z','498dda')
     cup+=L('190 183Q223 197 254 160',white,3)
     cup+=gem(217,193,.59,'@purple')
-    s+=turn(cup,218,177,6*stride)
+    s+=turn(cup,218,177,joint(6*stride,[-8,14,8,2],[17,-7,-4,0],[26,-20,-36,-9]))
     mallet=r(-10,-72,20,96,'@gold',ink,4,rad=9)+P('-15 -75L0 -103L18 -75L13 -47L-12 -48Z','@ice',4)
     mallet+=p('0 -97L10 -74L-5 -61L-11 -73Z',white)+P('-16 -53H17V-41H-16Z','@purple',3)
-    s+=at(179+29*flare,175-16*coil,mallet+paw(0,0,.99,0,'@snow'),.92,47-17*coil+26*flare+5*stride)
+    mx=joint(179+29*flare,[196,189,192,184],[166,208,200,181],[175,211,209,185])
+    my=joint(175-16*coil,[142,171,179,174],[174,155,153,171],[183,150,121,159])
+    swing=joint(47-17*coil+26*flare+5*stride,[14,94,103,58],[49,71,45,46],[104,62,19,37])
+    s+=at(mx,my,mallet+paw(0,0,.99,0,'@snow'),.92,swing)
     s+=paw(144+flare*15,182-6*coil,1,18,'@snow')
     return s
 
@@ -393,13 +435,18 @@ def emberhog():
     for i in range(6):
         quill=P('0 0 Q-40 -34 -24 -76 L-16 -61 L0 -117 Q13 -82 30 -71 L22 -68 Q39 -28 0 0Z','@clay')
         quill+=p('-17 -65L0 -111L20 -74L4 -83L-2 -54L-7 -75Z','@lava')+L('-9 -47L0 -32L13 -49','ffce59',4)
-        s+=at(121,143,quill,1.05+.14*flare-.13*coil,-104+i*25-14*coil+flare*(i*6-14)+breath*3)
+        s+=at(121,143,quill,joint(1.05+.14*flare-.13*coil,[.88,1.07,1,.99],[.77,1.19,1.15,1.03],[.78,.95,.98,1]),
+              -104+i*25+joint(-14*coil+flare*(i*6-14)+breath*3,[8,-8,-5,0],[-23,25,18,4],[-11,9,7,1]))
+    if hit and hit.step==1:
+        s=turn(s,126,145,[-14,13,11,2][hit.phase])
     s+=E(131,151,93,61,'@bark')+P('58 165Q86 143 111 164Q142 128 146 89Q214 55 240 127L275 148Q243 204 147 207Q81 213 58 165Z','@light')
     s+=E(155,108,23,24,'@clay')+E(155,108,12,13,'@rose',3)
     s+=P('145 152Q156 118 190 118L176 108Q222 100 234 149L211 170Z','@fur',3)
     s+=iris(198,138,1.15)+iris(238,131,.77,reverse=True)
     s+=E(268,146,14,11,'@slate',4)+e(272,141,5,3,white)+L('224 162Q241 179 254 158')
     s+=e(173,156,13,6,'ff9d79')+paw(146+flare*26,179,.97,-26,'@clay')
+    if hit and hit.step==2 and hit.phase in (1,2):
+        return zoom(s,145,141,.89,.96)
     return trot([88,178],'@bark')+at(dx,dy,s)
 
 def tilehorn():
@@ -412,7 +459,7 @@ def tilehorn():
     head+=P('224 138Q262 95 281 37Q288 88 273 136Z','@gold')
     for j in range(3):
         head+=at(254+9*j,125-22*j,P('-29 5L-13 -17Q5 -1 28 -16L22 6Q1 16 -29 5Z','@jade',4)+L('-18 1Q2 9 21 -1',ivory),1-.21*j)
-    s+=turn(head,162,146,15*coil-17*flare+angle*.3)
+    s+=turn(head,162,146,joint(15*coil-17*flare+angle*.3,[-9,8,6,2],[2,16,13,3],[18,-16,-27,-7]))
     return trot([77,174,113,211],'@stone')+at(dx,dy,s)
 
 def kite():
@@ -422,7 +469,9 @@ def kite():
     wing=P('0 0L-125 -100L-94 -27L-47 41Z','@wind')+P('-125 -100L-31 -61L0 0Z','@gold')
     wing+=P('-95 -72L-49 -48L-36 -13L-74 -32Z','@berry',3)+L('-45 19L-91 -46L-19 -1',ivory,5)
     tilt=22*stride-16*coil+28*flare+breath*7
-    s+=at(182,123,flip(wing),.82,-tilt)+at(145,120,wing,1,tilt)
+    far=joint(-tilt,[-15,29,19,4],[19,-26,-21,-3],[-18,48,54,14])
+    near=joint(tilt,[-20,24,17,6],[15,-38,-27,-9],[22,-41,-55,-16])
+    s+=at(182,123,flip(wing),.82,far)+at(145,120,wing,1,near)
     s+=P('70 145L153 73Q180 46 221 87L263 139L204 155L161 186Z','@jade')
     s+=P('94 149Q156 153 185 116Q200 135 256 138Q194 211 94 149Z','@light',3)
     s+=iris(158,125,1.06,'27ceff')+iris(216,119,.92,reverse=True)+grin(193,144,.9)
@@ -434,7 +483,9 @@ def mantis():
     s+=L('57 102L125 151',ivory,4)+P('114 188Q110 151 142 107L180 112L158 190Z','@jade')
     blade=P('0 0Q15 -65 79 -94Q61 -58 60 -33L49 -39L47 -17L34 -24L24 0Z','@gold')
     blade+=p('6 -12Q23 -59 70 -86Q41 -50 29 -18Z',ivory)+E(10,-3,12,12,'@jade',3)
-    s+=at(218,149,blade,.69,angle-27*coil+35*flare)
+    if hit:
+        s+=P('149 126L176 165L221 156L222 143L190 145L178 109Z','@jade',4)
+    s+=at(218,149,blade,.69,joint(angle-27*coil+35*flare,[28,2,10,3],[-12,57,70,20],[57,6,-12,5]))
     head=L('133 56Q126 2 83 1M173 46Q186 -3 222 3',ink,6)+E(82,1,7,7,'@gold',3)+E(222,3,7,7,'@gold',3)
     head+=P('87 42Q164 21 228 49Q225 112 170 126Q108 109 87 42Z','@grass')
     head+=P('121 86L162 99L211 77Q207 113 171 125Q145 121 121 86Z','@light',3)+gem(160,61,.9,'@jade')
@@ -442,24 +493,26 @@ def mantis():
         head+=E(x,69,24-i*4,30,'@gold')+iris(x+5,70,1.16-i*.15,'5aea8b',i==1)
     s+=turn(head+grin(173,106,.74),150,112,angle*.52)
     s+=P('130 128L101 154L179 188L199 169L127 159L151 140Z','@grass')
-    s+=at(173+flare*13,181,blade,.99,-18*coil+42*flare+4*breath)
+    s+=at(173+flare*13,181,blade,.99,joint(-18*coil+42*flare+4*breath,[-8,55,59,17],[62,6,-5,6],[70,24,6,3]))
     return trot([99,159],'@jade')+at(dx,dy,s)
 
 def lotus():
     s=E(132,155,84,58,'@jade')+E(88,171,42,35,'@grass')
     s+=P('85 112Q79 56 185 58Q254 64 267 113Q289 164 185 170Q75 170 85 112Z','@grass')
-    s+=E(189,154,54+10*coil-13*flare,51+6*coil-10*flare,'@light')
+    throat=joint(10*coil-13*flare,[7,-8,-4,0],[2,-12,-6,-2],[19,-17,-10,-1])
+    s+=E(189,154,54+throat,51+(throat*.6 if hit else 6*coil-10*flare),'@light')
     s+=L('170 171Q196 178 220 166M175 182Q192 189 209 180','e8a752',3)
     for i,x in enumerate([137,232]):
         s+=E(x,83,35-i*5,37-i*3,'@jade')+E(x+3,85,27-i*5,29-i*3,'@light',3)+iris(x+9,86,1.24-i*.16,'08b9b1',i==1)
     s+=e(128,124,17,7,'ff897d')+e(244,120,12,6,'ff897d')+grin(203,131,1.26)
-    s+=paw(136,178,1,15,'@jade')+paw(239,173,.85,-14,'@jade')
+    reach=joint(0,[-6,13,5,1],[11,-10,-5,0],[-4,24,17,5])
+    s+=paw(136-reach,178,1,15,'@jade')+paw(239+reach,173-reach,.85,-14,'@jade')
     bowl=L('78 168Q55 137 65 86',ink,11)+L('78 168Q55 137 65 86','66b83c',5)
     bowl+=P('6 57Q63 30 125 55Q105 106 62 102Q23 98 6 57Z','@leaf')+E(65,56,59,15,'@wind',4)
     for i in [-1,1,0]:
         bowl+=at(64,54,P('0 0Q-26 -12 0 -49Q28 -10 0 0Z','@rose',3),.93,i*(52+flare*21))
     bowl+=E(66,55,15,7,'@gold',3)+e(49,64,8,4,white)
-    return foot(85-step_a,224,1.3,0,'@jade')+foot(212+step_b,224,1.2,0,'@jade')+at(dx,dy,s+turn(bowl,76,158,angle*.65))
+    return foot(85-step_a,224,1.3,0,'@jade')+foot(212+step_b,224,1.2,0,'@jade')+at(dx,dy,s+turn(bowl,76,158,joint(angle*.65,[-5,11,9,2],[14,-9,-12,2],[-7,16,10,3])))
 
 
 def reed():
@@ -478,13 +531,13 @@ def reed():
     head+=P('154 120Q188 126 213 101L259 118Q274 144 225 148Q175 155 154 120Z','@light',3)
     head+=E(254,117,13,9,ink,2)+iris(184,98,1.1,'12cf83')+iris(229,91,.75,reverse=True)+L('219 130Q232 138 246 129')
     head+=gem(202,69,.64,'@jade')+leaf(140,77,.5,-57-angle)
-    s+=turn(head,168,131,angle*.25+18*coil-11*flare)+cord(164,150,.95,angle)
+    s+=turn(head,168,131,joint(angle*.25+18*coil-11*flare,[-8,14,18,3],[16,-10,-13,-3],[24,-8,-12,-3]))+cord(164,150,.95,angle)
     return trot([74,151,101,177],'@bark')+at(dx,dy,s)
 
 def sail():
     sailfin=P('0 0L-60 -94L-20 -79L0 -127L31 -84L59 -98L49 10Z','@ice')
     sailfin+=p('-44 -76L-20 -65L0 -117L22 -76L-3 -50Z',white)+L('-20 -79L-2 -20L29 -84M1 -90L-3 -51','458adc',4)
-    s=at(113,139,sailfin,1,-13-29*coil+15*flare+angle*.3)
+    s=at(113,139,sailfin,1,joint(-13-29*coil+15*flare+angle*.3,[-23,7,4,-9],[3,-46,-53,-23],[-53,16,11,-9]))
     tail=P('0 0Q-69 -7 -64 -62L-35 -35Q-38 -95 -13 -84L12 -14Z','@deep')
     s+=at(76,172,tail,.95,-10+stride*15+angle)
     s+=P('55 143Q114 176 161 99Q229 41 261 121Q285 211 166 216Q47 217 55 143Z','@china')
@@ -495,7 +548,7 @@ def sail():
     for j in range(3):
         s+=e(82+j*19,175-j*8,6,5,'5181c8')
     fin=P('0 0Q39 5 61 48Q-17 48 0 0Z','@pond')+L('11 23L30 41M24 23L42 42',ivory)
-    s+=at(145,173,flip(fin),1,-stride*16+flare*23)+at(232,177,fin,.93,-37*flare+stride*12)
+    s+=at(145,173,flip(fin),1,-stride*16+flare*23)+at(232,177,fin,.93,joint(-37*flare+stride*12,[-64,5,3,-5],[9,-31,-37,-19],[7,-56,-71,-23]))
     return at(dx,dy,s)
 
 def fanbird():
@@ -503,7 +556,7 @@ def fanbird():
     for i in range(-3,4):
         plume=P('0 0C-5 -54 -49 -103 0 -128C46 -105 13 -66 0 0Z','@berry',4)
         plume+=P('0 -57Q-31 -86 0 -114Q30 -79 0 -57Z','@gold',3)+gem(0,-85,.86,'@jade')
-        s+=at(147,139,plume,1.08,-55+i*(20+5*flare-9*coil)+breath*3)
+        s+=at(147,139,plume,1.08,-55+i*joint(20+5*flare-9*coil,[9,17,15,19],[15,22,21,20],[6,28,29,22])+joint(breath*3,[8,-10,-5,0],[-23,15,10,1],[9,-2,2,0]))
     s+=foot(169,208,.8,11,'@gold')+foot(222,204,.76,-3,'@gold')
     s+=E(187,146,65,53,'@clay')+E(204,159,42,37,'@light',3)
     s+=P('139 94Q134 47 181 51L161 26Q189 21 201 44Q207 17 237 18L225 49Q272 72 251 124Q185 170 139 94Z','@lava')
@@ -511,7 +564,7 @@ def fanbird():
     s+=iris(182,94,1.06)+iris(237,88,.87,reverse=True)+P('204 105L220 92L269 109L222 119Z','@gold',4)
     s+=e(175,117,13,6,'ff8c82')+gem(211,62,.71,'@berry')
     wing=P('0 0Q-54 0 -89 32L-67 31L-80 48L-45 43L-53 57Q0 53 0 0Z','@clay')+L('-18 22L-57 34M-25 13L-68 23',gold,5)
-    s+=at(166,131,wing,1.03,stride*32+31*coil-33*flare+breath*8)
+    s+=at(166,131,wing,1.03,joint(stride*32+31*coil-33*flare+breath*8,[19,-24,-33,-5],[-27,42,52,16],[55,-41,-50,-12]))
     return at(dx,dy,s)
 
 def thunderclaw():
@@ -525,18 +578,23 @@ def thunderclaw():
     for i,x in enumerate([101,164]):
         s+=E(x,99,26,31,'@clay')+iris(x+3,98,1.21,'ffb532',i==1)
     s+=grin(138,135,1.15)+gem(132,71,.9,'@violet')
-    s+=at(62,156,P('0 0Q-63 13 -65 -47L-37 -27L-41 -71Q24 -57 0 0Z','@lava'),1,angle+18*flare)
+    s+=at(62,156,P('0 0Q-63 13 -65 -47L-37 -27L-41 -71Q24 -57 0 0Z','@lava'),1,joint(angle+18*flare,[-11,22,12,1],[41,-27,-18,-6],[-11,44,27,7]))
     drum=P('181 158L214 107L246 121L223 175Z','@clay')
     drum+=P('209 89Q191 38 239 4L245 39L274 14Q304 68 261 92Z','@lava')
     drum+=E(242,101,55,56,'@bronze')+E(242,101,42,43,'@night',4)
     for j in range(10):
         drum+=at(242,101,e(0,-49,4,4,white),1,36*j)
     drum+=P('251 68L212 105H236L228 134L270 91H246Z','@gold',3)
-    return at(dx-10*flare,dy,s+turn(drum,198,153,-24*coil+17*flare+angle*.36))
+    rotation=joint(-24*coil+17*flare+angle*.36,[-16,16,9,2],[-21,66,57,15],[47,-18,-39,-9])
+    drum=turn(drum,198,153,rotation)
+    if hit:
+        drum=at(joint(0,[0,-13,-8,0],[0,-57,-50,-9],[-32,0,0,0]),0,drum)
+    return at(dx-10*flare,dy,s+drum)
 
 def sand():
     s=P('148 167Q31 209 43 105Q-17 155 59 206Q145 244 227 191Z','@bronze')
     s+=E(49,105,17,22,'@gold')+gem(49,106,.8,'@berry')
+    s=turn(s,137,188,joint(0,[8,-11,-14,-4],[-14,24,30,8],[27,-17,-23,-6]))
     s+=E(139,200,94,24,'@fur')+L('78 200Q115 185 203 206','9d4634',5)
     hood=P('137 189Q89 157 126 129Q69 69 147 36Q248 4 266 83Q256 129 222 138Q260 167 241 193Z','@jade')
     hood+=P('139 98L228 91L202 143L229 191L140 190L166 144Z','@light',4)
@@ -545,7 +603,10 @@ def sand():
     hood+=P('163 84Q229 92 252 77L277 84Q277 115 216 118Q173 115 163 84Z','@light',3)
     hood+=iris(198,72,1.12,'36cb9b')+iris(250,65,.85,reverse=True)+gem(222,42,.9,'@berry')
     hood+=L('209 99Q228 105 260 94',ink,3)+L('247 99L282 114L298 109M282 114L289 126','cd2550',4)
-    return at(dx+4*flare,dy,turn(hood,182,190,angle*.6))+s
+    pitch=joint(angle*.6,[-12,6,4,2],[10,-11,-7,-3],[-19,8,5,2])
+    if hit:
+        hood=zoom(hood,182,190,1,joint(1,[.93,.97,.98,1],[.99,.88,.92,.98],[.7,1.05,1.06,1.01]))
+    return at(dx+4*flare,dy,turn(hood,182,190,pitch))+s
 
 
 PROFILES={
@@ -588,8 +649,8 @@ def make(keys=None):
         high.thumbnail((878,688),Image.Resampling.LANCZOS)
         high.save(folder/(key+'.png'))
         face_icon(key).save(folder/(key+'_face.png'))
-        sheet=Image.new('RGBA',(4*360,3*300))
-        for i in range(12):
+        sheet=Image.new('RGBA',(4*360,6*300))
+        for i in range(24):
             a=raster(draw(key,i),2)
             box=(120,66,840,666)
             left,top,right,bottom=a.getbbox()

@@ -124,6 +124,7 @@ func run():
 	field_controls(scene)
 	tower_and_sales(scene)
 	new_species(scene)
+	attack_animations(scene)
 	scene.queue_free()
 	await process_frame
 	var loser = Battle.new()
@@ -709,7 +710,12 @@ func systems():
 	check(fresh.parse(cfg.encode_to_text())==OK,"save parse")
 	var c=Battle.new()
 	c.restore(fresh.get_value("game","journey"))
-	check(c.team==b.team and c.gear==b.gear and c.tokens==b.tokens,"save round trip")
+	# Text saves round fractional scales for randomly generated giant/tiny units.
+	var expected=b.team.duplicate(true)
+	for i in expected.size():
+		check(absf(c.team[i].scale-expected[i].scale)<.000001,"saved scale")
+		expected[i].scale=c.team[i].scale
+	check(c.team==expected and c.gear==b.gear and c.tokens==b.tokens,"save round trip")
 	c=Battle.new()
 	c.restore({"coins":83,"level":4,"collected":7,"partner":2,"stage":2,"unlocked":2,"cleared":true})
 	check(c.coins==83 and c.level==4 and c.partner==2 and c.unlocked==3 and c.seen.size()==4,"upgrade save")
@@ -819,3 +825,45 @@ func new_species(scene):
 	var loaded=Battle.new()
 	loaded.restore(b.export_data())
 	check(loaded.team==b.team and loaded.seen==b.seen,"new contracts survive loading")
+
+
+func attack_animations(scene):
+	var b=Battle.new()
+	scene.activate(b,0,true)
+	for k in b.KINDS.size():
+		b.team[0]=b.individual(k)
+		b.begin()
+		for step in range(1,4):
+			var first=12+4*(step-1)
+			var frames=[]
+			b.act("claw",-1)
+			for j in 16:
+				if b.swing>0:
+					var frame=scene.player_frame(scene.hero_pose())
+					if not frames.has(frame):
+						frames.append(frame)
+				b.tick(1.0/60,0,false)
+			check(frames==range(first,first+4),"combo frames "+b.NAMES[k]+str(step))
+			var foe={"kind":k,"turn":step,"boss":false,"ranged":k in b.RANGED_BASIC,"state":"warn","release":.30}
+			check(scene.enemy_attack_frame(foe)==(5 if k==3 else first),"wind-up")
+			foe.state="rest"
+			check(scene.enemy_attack_frame(foe)==(6 if k==3 else first+1),"contact")
+			if k in b.RANGED_BASIC:
+				var right=b.basic_tip(k,step,Vector2.ZERO,1,166)
+				var left=b.basic_tip(k,step,Vector2.ZERO,-1,166)
+				check(right.x>0 and right.y<0 and left==right*Vector2(-1,1),"mirrored shot origin")
+			else:
+				check(scene.TRAILS[b.KINDS[k]].size()==3,"melee trail assignment")
+		for j in 42:
+			b.tick(1.0/60,0,false)
+		b.act("claw",0)
+		check(b.step==1 and scene.player_frame(scene.hero_pose())==12,"combo reset")
+		var facing=b.swing_face
+		b.tick(.05,-facing,false)
+		check(b.swing_face==facing,"swing keeps aim")
+		b.act("flare",1)
+		check(scene.hero_pose()==17,"special interrupts normal animation")
+	var slam={"kind":2,"boss":true,"ranged":false,"state":"warn","turn":2}
+	check(scene.enemy_attack_frame(slam)==16,"slam lifts both fists")
+	slam.ranged=true
+	check(scene.enemy_attack_frame(slam)==5,"boss spell wind-up")

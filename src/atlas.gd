@@ -26,7 +26,10 @@ var notice=""
 var confirm_mark=false
 var discard_index=-1
 var sale_index=-1
+const DEMO_BEAT=.58
+const SKILL_DEMO=1.22
 var preview_until=-1.0
+var preview_combo=false
 var prizes=[]
 const REVEAL_AT=.86
 const CARD_GAP=.105
@@ -470,6 +473,18 @@ func seal():
 		special.append(b.STAT[u.bless]+" +50%")
 	txt("   ".join(special),369,714,22,MUTED)
 
+func combo_demo(k,feet,height,step,beat):
+	pose(k,feet,height,1,combo_frame(k,step,beat))
+	if k in b.RANGED_BASIC:
+		if beat>.15:
+			var travel=(beat-.15)/.85
+			var origin=b.basic_tip(k,step,feet,1,height)
+			transform(origin+Vector2(90*travel,0),0,Vector2.ONE*(1-travel*.75))
+			spell_shape(b.ELEMENT[k],18+step*3)
+			transform()
+	else:
+		melee_trail(k,feet,1,step,beat,height/(EMBER_HEIGHT*EMBER_SCALE if k==3 else 166.0))
+
 func dex():
 	heading("灵兽志","已点亮  %d / %d    ·    结契或进化可点亮图鉴"%[b.seen.size(),b.KINDS.size()])
 	var order=[3,0,8,1,9,2,4,5,6,7]+range(10,b.KINDS.size())
@@ -494,26 +509,30 @@ func dex():
 	txt(b.NAMES[kind],667,309,41,pigment)
 	box(area(627,345,80,44),accent,Color("db7755"),2,8)
 	art("el"+el,667,367,45)
-	var t=1.22-maxf(0,preview_until-clock)
-	var scale_px=252.0
+	var duration=3*DEMO_BEAT if preview_combo else SKILL_DEMO
+	var t=duration-maxf(0,preview_until-clock)
 	var base=pos(969,488)
 	transform(base,0,Vector2(1,.15))
 	disk(Vector2.ZERO,103,Color("17334e45"))
 	transform()
-	if kind==3:
-		beast(kind,965,356,254)
+	var animating=clock<preview_until
+	var step=mini(3,1+floori(t/DEMO_BEAT))
+	var dy=sin(clock*4)*6.0 if kind in b.FLYING or kind==4 else 0.0
+	var feet=base+Vector2(0,dy)
+	var height=222.0 if kind==3 else 252.0
+	if animating and preview_combo:
+		combo_demo(kind,feet,height,step,fposmod(t,DEMO_BEAT)/DEMO_BEAT)
 	else:
-		var frame=rest_frame(kind,clock)
-		if t<1.22:
-			frame=attack_frame(t/1.22)
-		var dy=sin(clock*4)*6.0 if kind in b.FLYING or kind==4 else 0.0
-		pose(kind,base+Vector2(0,dy),scale_px,1,frame)
-		if t>=.34 and t<.95:
-			signature_fx(kind,base+Vector2(0,dy),(t-.34)/.61)
-		box(area(596,432,156,54),LACQUER,GOLD,2,22)
-		sigil(b.signature(kind),pos(625,459),45)
-		txt("演示"+b.MOVES[b.signature(kind)][0],695,459,22,GOLD)
-		buttons.show=area(590,213,668,291)
+		pose(kind,feet,height,1,attack_frame(t/SKILL_DEMO) if animating else rest_frame(kind,clock))
+		if animating and t>=.34 and t<.95:
+			signature_fx(kind,feet,(t-.34)/.61)
+	box(area(596,420,156,56),LACQUER,GOLD,2,22)
+	sigil(b.signature(kind),pos(625,448),45)
+	txt("演示"+b.MOVES[b.signature(kind)][0],695,448,22,GOLD)
+	box(area(596,482,156,54),LACQUER,AQUA,2,22)
+	txt("第 %d 击"%step if animating and preview_combo else "三段连击",674,509,23,AQUA)
+	buttons.combo=area(590,479,170,61)
+	buttons.show=area(590,213,668,265)
 	txt(b.STORY[kind],931,568,25,pigment)
 	draw_line(pos(644,602),pos(1218,602),Color("d4a464"),2)
 	var where=[]
@@ -1133,7 +1152,9 @@ func action(key):
 				b.stage+=1
 				chart.reveal(b.SCENES[b.stage])
 			go("world")
-		"show": preview_until=clock+1.22
+		"show","combo":
+			preview_combo=key=="combo"
+			preview_until=clock+(3*DEMO_BEAT if preview_combo else SKILL_DEMO)
 		"audio": quiet=not quiet
 		"lottery":
 			prizes.clear()
@@ -1169,6 +1190,7 @@ func action(key):
 			go(key)
 			if key=="dex":
 				kind=b.primary().kind
+				preview_until=-1.0
 				page=floori(kind/10.0)
 			if key=="team":
 				page=floori(who/5.0)

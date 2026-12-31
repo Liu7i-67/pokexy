@@ -14,7 +14,10 @@ var jumps := 0
 var vy := 0.0
 var dash := 0.0
 var grace := 0.0
+const SWING_TIME = .2
 var swing := 0.0
+var swing_face := 1.0
+var swing_stop := 0.0
 var shot_face := 1.0
 var recoil := 0.0
 var step := 0
@@ -83,10 +86,33 @@ func emission(k,feet,direction,height):
 		return feet+Vector2(145*direction,-68)
 	return feet+EMIT[k]*Vector2(direction,1)*height/220.0
 
+# Visual sockets at contact, by combo step. Gameplay continues to use the
+# horizontal lane in player_emission, even for a banked wing or a raised horn.
+const BASIC_TIPS={
+	"dusk":[Vector2(101,-108),Vector2(123,-135),Vector2(90,-98)],
+	"volt":[Vector2(124,-115),Vector2(136,-126),Vector2(131,-105)],
+	"koi":[Vector2(157,-126),Vector2(143,-177),Vector2(159,-140)],
+	"crane":[Vector2(154,-131),Vector2(119,-191),Vector2(159,-130)],
+	"bloom":[Vector2(139,-38),Vector2(123,-80),Vector2(110,-110)],
+	"kite":[Vector2(122,-76),Vector2(121,-114),Vector2(137,-68)],
+	"lotus":[Vector2(79,-90),Vector2(76,-85),Vector2(84,-107)],
+	"reed":[Vector2(104,-151),Vector2(64,-165),Vector2(42,-172)],
+	"fanbird":[Vector2(137,-103),Vector2(129,-132),Vector2(141,-120)],
+	"sand":[Vector2(157,-112),Vector2(107,-147),Vector2(154,-118)],
+}
+
+func basic_tip(k,step_number,feet,direction,height):
+	var offset=BASIC_TIPS[KINDS[k]][step_number-1]
+	return feet+offset*Vector2(direction,1)*height/220.0
+
 func enemy_emission(f):
+	var feet=Vector2(f.x,f.y)
+	var height=(232 if f.boss else 137)*f.unit.scale
 	if f.kind==3:
-		return Vector2(f.x,f.y-76)
-	return emission(f.kind,Vector2(f.x,f.y),f.dir,(232 if f.boss else 137)*f.unit.scale)
+		return feet+Vector2(165*f.dir,-70)*height/206.0
+	if f.kind in RANGED_BASIC and not (f.boss and f.turn%2==0):
+		return basic_tip(f.kind,1+posmod(f.turn-1,3),feet,f.dir,height)
+	return emission(f.kind,feet,f.dir,height)
 
 func primary():
 	return team[leader]
@@ -144,6 +170,8 @@ func begin(endless=false):
 	shake = 0
 	combo = 0
 	swing = 0
+	swing_face=1
+	swing_stop=0
 	recoil = 0
 	grace = 0
 	moving = false
@@ -308,6 +336,7 @@ func fire_forward(axis,basic):
 	var dir=Vector2(face,0)
 	if basic:
 		shots.append({"p":origin,"v":dir*1060,"life":.78,"good":true,"element":ELEMENT[u.kind],
+			"muzzle":basic_tip(u.kind,step,hero,face,166*u.scale),
 			"basic":step,"power":attributes[3],"airborne":jumps>0,"face":face,"start_x":hero.x})
 	else:
 		var move=spell()
@@ -365,7 +394,7 @@ func act(key: String, axis: float):
 	elif key == "claw":
 		step = (step % 3 + 1) if attack_window>0 else 1
 		attack_window = 0.65
-		swing = 0.2
+		swing = SWING_TIME
 		if primary().kind in RANGED_BASIC:
 			fire_forward(axis,true)
 		else:
@@ -378,6 +407,8 @@ func act(key: String, axis: float):
 				var gap = (f.x-hero.x)*face
 				if gap >= -50 and gap < reach + (64 if f.boss else 0) and absf(f.y-hero.y) < (205 if step == 3 or f.boss else 138):
 					basic_hit(f,step,attributes[3],jumps>0,face)
+		swing_face=face
+		swing_stop=0.0 if primary().kind in RANGED_BASIC else hit_pause
 	elif key == "flare":
 		if mp < cost():
 			effect(hero-Vector2(0,198),"label",0.65,"灵力不足")
@@ -397,7 +428,7 @@ func act(key: String, axis: float):
 			if partner<0:
 				effect(Vector2(width*.5,179),"notice",.95,"灵焰爆发")
 		if partner>=0:
-			effect(hero-Vector2(0,184),"ally",.95,partner)
+			effect(hero-Vector2(0,184),"ally",.95,partner,face)
 			special(team[assist],true)
 		if burst and partner>=0:
 			var first=spell()[1]

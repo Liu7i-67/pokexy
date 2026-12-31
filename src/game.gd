@@ -12,6 +12,12 @@ var saves=preload("res://src/save_slots.gd").new()
 var active_slot := 0
 var b = Battle.new()
 var textures := {}
+# At most four foes, a leader and an assist share a fight. Keep room for
+# transitions without retaining all nineteen full animation sheets.
+const MOTION_CACHE_SIZE=8
+const EMBER_SCALE=.91
+const EMBER_HEIGHT=206.0
+var motion_cache := {}
 var sounds := {}
 var channels := []
 var audio_id := 0
@@ -35,7 +41,7 @@ var bag_return := ""
 func _ready():
 	for kind in b.KINDS:
 		if kind!="ember":
-			for suffix in ["","_face","_motion"]:
+			for suffix in ["","_face"]:
 				textures[kind+suffix]=load("res://art/"+kind+suffix+".png")
 	for key in ["plaque","status","terrace","eaves","silk","aureole","sea","realm","spring","snow","summit","tower","valley","gate","moon","garden","ember","portrait","poses","tails","leaf"]:
 		textures[key]=load("res://art/"+key+".png")
@@ -400,6 +406,8 @@ func _draw():
 	for s in b.shots:
 		var point: Vector2 = s.p
 		if s.has("basic"):
+			var age=.78-s.life
+			point=(s.muzzle+s.v*age).lerp(s.p,smoothstep(0,.09,age))
 			var scale_by=.78 if s.basic==3 else .56
 			transform(point,s.v.angle(),Vector2.ONE*scale_by)
 			var tint=Color(b.COLORS[s.element])
@@ -460,7 +468,11 @@ func signature_fx(k,anchor,t):
 	var bright=Color(PAPER,1-t)
 	var center=anchor+Vector2(0,-124)
 	var tip=b.emission(k,anchor,1,252)
-	if k in [0,8]:
+	if k==3:
+		var at=anchor+Vector2(195+t*62,-88)
+		disk(at,30,col,bright,4)
+		disk(at,16,bright)
+	elif k in [0,8]:
 		for i in range(9 if k==8 else 6):
 			var a=TAU*i/(9 if k==8 else 6)+t*1.9
 			var at=center+Vector2(cos(a)*145,sin(a)*99)*(.87+.42*t)
@@ -516,15 +528,28 @@ func portrait_at(k,at,diameter,lit=true):
 	disk(at,diameter*.5,Color("914222") if k==3 else INK,GOLD if lit else Color("78909a"),3)
 	pic(portrait(k),at,Vector2.ONE*(diameter-3),Color.WHITE if lit else Color("93a7bb"))
 
+func motion_sheet(k):
+	var sheet=motion_cache.get(k)
+	if sheet:
+		# Refresh recency so a long tower run never evicts the active leader.
+		motion_cache.erase(k)
+	else:
+		if motion_cache.size()>=MOTION_CACHE_SIZE:
+			motion_cache.erase(motion_cache.keys()[0])
+		sheet=load("res://art/"+b.KINDS[k]+"_motion.png")
+	motion_cache[k]=sheet
+	return sheet
+
 # The procedural atlas has 4 columns. Ground contact is at (180,262).
 func pose(k,feet,height,dir,frame,tint=Color.WHITE):
 	if k==3:
-		transform(feet,0,Vector2(dir,1))
-		pic("ember",Vector2(0,-height*.46),Vector2(height*1.33,height),tint)
+		# Match the other species' frame numbers for enemies, summons and the journal.
+		var ember_frame=frame+7 if frame>=12 else [0,1,4,6,10,18,17,22,16,0,13,14][frame]
+		draw_ember(feet,dir,ember_frame,tint,height/EMBER_HEIGHT,4)
 	else:
 		transform(feet,0,Vector2(dir,1)*height/220.0)
 		var crop=Rect2(frame%4*360,floori(frame/4.0)*300,360,300)
-		draw_texture_rect_region(textures[b.KINDS[k]+"_motion"],Rect2(-180,-262,360,300),crop,tint)
+		draw_texture_rect_region(motion_sheet(k),Rect2(-180,-262,360,300),crop,tint)
 	transform()
 
 func rest_frame(k,time):
@@ -534,12 +559,28 @@ func rest_frame(k,time):
 		return [0,3,1,4][int(time*6)%4]
 	return [0,1,1,0][int(time*3)%4]
 
+# Three consecutive rows of four poses. The last hit lifts through the target.
+func combo_frame(k,step,t):
+	var wind=.13 if k in b.RANGED_BASIC else .19
+	var through=.43
+	var settle=.73
+	if k in [2,5,11,18]:
+		wind=.23
+		through=.55
+	elif k in [1,6,9,12,13,17]:
+		through=.36
+		settle=.67
+	if step==3:
+		settle=.82
+	var phase=0 if t<wind else (1 if t<through else (2 if t<settle else 3))
+	return 12+(step-1)*4+phase
+
 func attack_frame(progress):
 	return 5 if progress<.28 else (6 if progress<.68 else 7)
 
 func player_frame(frame):
 	if frame>=19:
-		return [5,6,6,7][(frame-19)%4]
+		return frame-7
 	if frame<5:
 		return rest_frame(b.primary().kind,clock)
 	if frame<=12:
@@ -561,6 +602,20 @@ func halo(u,pos):
 			draw_arc(Vector2.ZERO,73+9*i+4*sin(clock*6),0,TAU,56,Color(u.halo),5,true)
 		transform()
 
+func enemy_attack_frame(f):
+	# Every other boss attack is a spell or a ground slam, never a normal charge.
+	var special=f.boss and f.turn%2==0
+	var step=1+posmod(f.turn-1,3)
+	if special and not f.ranged:
+		step=2
+	var cast=f.kind==3 or (special and f.ranged)
+	if f.state=="warn":
+		return 5 if cast else combo_frame(f.kind,step,0)
+	if cast:
+		return 6 if f.release>.13 else 7
+	var t=1.0-f.release/.30
+	return combo_frame(f.kind,step,.25+.75*t)
+
 func enemy(f,shake):
 	var h=(232 if f.boss else 137)*f.unit.scale
 	var pos=Vector2(f.x,f.y)+shake
@@ -572,10 +627,8 @@ func enemy(f,shake):
 	elif f.state=="walk" and not b.ready:
 		pos.y-=absf(sin(clock*7+f.seed))*12
 	var frame=9
-	if f.state=="warn":
-		frame=5
-	elif f.release>0:
-		frame=6 if f.release>.13 else 7
+	if f.state=="warn" or f.release>0:
+		frame=enemy_attack_frame(f)
 	elif f.hurt>.08 or f.lift>0:
 		frame=8
 	elif f.state=="walk" and not b.ready:
@@ -609,12 +662,21 @@ func hero_pose() -> int:
 	if b.cooldown.flare>2.85:
 		return 17
 	if b.swing>0:
-		return 19+4*(b.step-1)+clampi(int((0.2-b.swing)*20),0,3)
+		return 7+combo_frame(b.primary().kind,b.step,swing_progress())
 	if b.jumps>0:
 		return 13 if b.vy<0 else 14
 	if b.moving:
 		return 5+int(clock*18)%8
 	return 4 if fmod(clock,3.7)>3.57 else int(clock*4)%4
+
+func swing_progress():
+	# A heavy hit consumes its wind-up during hit stop, then resumes from contact.
+	var t=1.0-b.swing/b.SWING_TIME
+	if b.swing_stop>0:
+		if t<=0 and b.hit_pause>0:
+			return .25*(1-clampf(b.hit_pause/b.swing_stop,0,1))
+		return .25+.75*t
+	return t
 
 func lit_rings() -> int:
 	return clampi(floori(b.mp/float(b.cost())),0,4)
@@ -626,12 +688,15 @@ func draw_hero(pos:Vector2,dir:float,frame:int,tint:Color):
 			pos.y-=absf(sin(clock*9))*10
 		pose(u.kind,pos,166*u.scale,dir,player_frame(frame),tint)
 		return
-	var pixel_scale = 0.91*u.scale
+	draw_ember(pos,dir,frame,tint,EMBER_SCALE*u.scale,lit_rings())
+
+func draw_ember(pos,dir,frame,tint,pixel_scale,rings):
 	var tail_angle = sin(clock*3.9)*0.054
 	if frame==15:
 		tail_angle=-0.37
 	elif frame>=19:
-		tail_angle=0.13*sin(PI*b.swing/0.2)
+		var beat=frame-19
+		tail_angle=[-.14,.13,.24,.06,.12,-.24,-.15,-.02,.22,-.12,-.32,-.12][beat]
 	elif frame in [13,14]:
 		tail_angle=-0.22 if frame==13 else 0.14
 	elif frame>=5 and frame<=12:
@@ -639,7 +704,6 @@ func draw_hero(pos:Vector2,dir:float,frame:int,tint:Color):
 	var size_by = Vector2(dir*pixel_scale,pixel_scale)
 	var anchor = Vector2(-23,-34)
 	transform(pos+size_by*anchor,tail_angle*dir,size_by)
-	var rings = lit_rings()
 	draw_texture_rect_region(textures.tails,Rect2(Vector2(-150,-166)-anchor,Vector2(160,176)),
 		Rect2(rings*320,0,320,352),tint)
 	if rings>0 and tint.a>.75:
@@ -671,25 +735,69 @@ func player(shake):
 		disk(pos-Vector2(0,82),113,Color(0.25,.83,1,.17),Color("89fafa"),5)
 	var dim = b.grace>0 and b.grace<.8 and sin(clock*32)>0
 	var firing=frame>=19 and b.primary().kind in b.RANGED_BASIC
-	draw_hero(pos,b.shot_face if firing or frame==17 else b.face,frame,Color(1,1,1,.62) if dim else Color.WHITE)
+	var direction=b.swing_face if frame>=19 else (b.shot_face if frame==17 else b.face)
+	draw_hero(pos,direction,frame,Color(1,1,1,.62) if dim else Color.WHITE)
 	if firing:
 		var u=b.primary()
-		var origin=b.player_emission(pos)
-		var strength=b.swing/.2
+		var origin=b.basic_tip(u.kind,b.step,pos,direction,166*u.scale)
+		var strength=b.swing/b.SWING_TIME
 		var tint=Color(b.COLORS[b.ELEMENT[u.kind]])
 		disk(origin,26*strength,Color(tint,strength*.65))
 		draw_arc(origin,34-21*strength,0,TAU,28,Color(PAPER,strength),3,true)
 	elif frame>=19:
-		var stroke=Color(1,.29,.06,.78) if b.primary().kind==3 else Color(b.COLORS[b.ELEMENT[b.primary().kind]])
-		transform(pos-Vector2(0,71),0,Vector2(b.face,1 if b.step==1 else -1))
-		var radius = 178 if b.step==3 else 148
-		var end = lerpf(-.98,.74,1-b.swing/.2)
-		for i in 16:
-			var a = end-i*.088
-			var power = 1-i/16.0
-			draw_arc(Vector2.ZERO,radius,a-.092,a+.012,6,Color(stroke,stroke.a*power),30*power,true)
-			draw_arc(Vector2.ZERO,radius+3,a-.092,a+.012,6,Color(1,.98,.62,power),14*power,true)
-		transform()
+		melee_trail(b.primary().kind,pos,direction,b.step,swing_progress(),b.primary().scale)
+
+# Wind-up, bend and follow-through relative to a normal-size player's feet.
+const TRAILS={
+	"ember":[[Vector2(79,-172),Vector2(221,-86),Vector2(163,-22)],
+		[Vector2(125,-56),Vector2(206,-58),Vector2(225,-59)],
+		[Vector2(116,-15),Vector2(246,-65),Vector2(131,-187)]],
+	"bud":[[Vector2(46,-101),Vector2(123,-57),Vector2(93,-15)],
+		[Vector2(60,-50),Vector2(116,-62),Vector2(143,-61)],
+		[Vector2(58,-19),Vector2(129,-52),Vector2(70,-124)]],
+	"frost":[[Vector2(64,-135),Vector2(134,-83),Vector2(97,-18)],
+		[Vector2(55,-47),Vector2(107,-63),Vector2(137,-97)],
+		[Vector2(74,-12),Vector2(143,-73),Vector2(60,-160)]],
+	"mantis":[[Vector2(61,-131),Vector2(144,-76),Vector2(111,-2)],
+		[Vector2(88,-14),Vector2(141,-56),Vector2(83,-141)],
+		[Vector2(74,-20),Vector2(162,-85),Vector2(81,-157)]],
+	"warden":[[Vector2(33,-49),Vector2(107,-68),Vector2(153,-65)],
+		[Vector2(34,-149),Vector2(114,-96),Vector2(79,-7)],
+		[Vector2(42,-31),Vector2(158,-66),Vector2(101,-161)]],
+	"thunderclaw":[[Vector2(64,-116),Vector2(129,-105),Vector2(150,-72)],
+		[Vector2(77,-152),Vector2(152,-78),Vector2(77,-15)],
+		[Vector2(62,-38),Vector2(157,-97),Vector2(69,-173)]],
+	"tilehorn":[[Vector2(87,-138),Vector2(149,-112),Vector2(131,-86)],
+		[Vector2(73,-137),Vector2(133,-119),Vector2(132,-66)],
+		[Vector2(103,-61),Vector2(138,-144),Vector2(49,-181)]],
+	"bell":[[Vector2(63,-53),Vector2(118,-62),Vector2(144,-46)],
+		[Vector2(48,-82),Vector2(112,-46),Vector2(98,-13)],
+		[Vector2(53,-13),Vector2(146,-52),Vector2(95,-125)]],
+	"emberhog":[[Vector2(66,-85),Vector2(128,-70),Vector2(105,-37)],
+		[Vector2(7,-139),Vector2(97,-123),Vector2(107,-53)],
+		[Vector2(28,-9),Vector2(139,-68),Vector2(46,-170)]],
+	"sail":[[Vector2(82,-80),Vector2(144,-33),Vector2(98,-8)],
+		[Vector2(17,-14),Vector2(118,-18),Vector2(149,-31)],
+		[Vector2(66,-22),Vector2(149,-60),Vector2(89,-136)]],
+}
+
+func melee_trail(k,feet,dir,step,t,magnify):
+	var color=Color(b.COLORS[b.ELEMENT[k]])
+	var curve=TRAILS[b.KINDS[k]][step-1]
+	transform(feet,0,Vector2(dir,1)*magnify)
+	var head=clampf((t-.08)*2.04,0,1)
+	var fade=1-smoothstep(.65,1.0,t)
+	var tip=curve[0].bezier_interpolate(curve[1],curve[1],curve[2],head)
+	for i in 12:
+		var u=maxf(0,head-(i+1)*.066)
+		var back=curve[0].bezier_interpolate(curve[1],curve[1],curve[2],u)
+		var size_px=(1-i/12.0)*(17 if step==3 else 12)
+		draw_line(back,tip,Color(color,fade*.82),size_px,true)
+		draw_line(back,tip,Color(PAPER,fade),size_px*.36,true)
+		tip=back
+		if u<=0:
+			break
+	transform()
 
 func draw_effect(fx):
 	var t = 1-fx.ttl/fx.duration
@@ -747,7 +855,7 @@ func draw_effect(fx):
 					var dir=Vector2.RIGHT.rotated(j*TAU/9+t*(1 if i else -1))
 					draw_line(pos+dir*t*515,pos+dir*(t*515+86),col,8,true)
 		"ally":
-			pose(fx.data,pos-Vector2(0,t*45),133,b.face,attack_frame(t),Color(1,1,1,fade))
+			pose(fx.data,pos-Vector2(0,t*45),133,fx.angle,attack_frame(t),Color(1,1,1,fade))
 			draw_arc(pos,70+t*300,0,TAU,72,Color(.75,.64,1,1-t),7,true)
 
 
