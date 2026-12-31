@@ -152,12 +152,102 @@ func run():
 				var idx=player.materials(map)[slot]
 				if idx>=0:
 					player.equip(0,idx)
-			while player.level<20 and player.coins>=player.price():
-				player.upgrade()
+			check(player.pills==map+1 and player.level>=map*2+3,"natural progression")
 		check(player.cleared,"all maps completed")
+	growth()
+	combat()
 	systems()
 	print("FAILED" if failed else "PASS")
 	quit(1 if failed else 0)
+
+func growth():
+	var b=Battle.new()
+	b.coins=999
+	b.adopt(b.individual(0))
+	b.adopt(b.individual(5))
+	check(b.use_pill(1)==0 and b.team[1].lv==1,"coins cannot replace pills")
+	b.trial=true
+	b.blessing=0
+	b.begin()
+	b.hp-=18
+	var foe=b.foes[0]
+	var hp_before=b.max_hp
+	b.strike(foe,9999,true)
+	b.strike(foe,9999,true)
+	check(b.xp_gain==12 and b.ally_xp_gain==12 and b.team[2].xp==0,"one reward per defeat, party only")
+	for i in 4:
+		var f=b.foes[1].duplicate(true)
+		b.strike(f,9999,true)
+	check(b.level==2 and b.primary().xp==0 and b.allowed(b.primary()).has(10),"immediate level and unlock")
+	var stats=b.stats(b.primary())
+	check(b.max_hp>hp_before and b.max_hp-b.hp==18 and b.max_mp==stats[1],"level refresh")
+	check(b.max_hp==roundi(stats[0]*.75) and b.attributes[3]==roundi(stats[3]*1.35),"keep trial modifiers")
+	b.hurt(9999)
+	b.begin()
+	check(b.level==2 and b.team[1].lv==2 and b.xp_gain==0,"keep levels after death")
+	b.pills=2
+	var coins=b.coins
+	check(b.use_pill(1)==90 and b.team[1].lv==3 and b.team[1].xp==18 and b.coins==coins,"pill rollover")
+	check(b.use_pill(1)==90 and b.evolve(1) and b.team[1].xp==24,"evolution preserves overflow")
+	var u=b.team[2]
+	check(b.add_xp(u,147)==147 and u.lv==3 and u.xp==15,"multiple levels")
+	u.lv=b.MAX_LEVEL-1
+	u.xp=b.xp_needed(u)-2
+	b.pills=2
+	check(b.use_pill(2)==2 and u.lv==b.MAX_LEVEL and u.xp==0,"cap overflow")
+	check(b.use_pill(2)==0 and b.use_pill(-1)==0 and b.pills==1,"no wasted pills")
+	var data=b.export_data()
+	var restored=Battle.new()
+	restored.restore(data.duplicate(true))
+	check(restored.team==b.team and restored.pills==1,"persist XP and pills")
+	data.erase("pills")
+	for unit in data.team+data.marks:
+		unit.erase("xp")
+	restored.restore(data)
+	check(restored.level==2 and restored.team[1].xp==0 and restored.marks[0].xp==0 and restored.pills==0,"old save migration")
+	var idx=b.give_item(0)
+	b.gear[idx].value=b.span(0)[1]-1
+	b.equip(0,idx)
+	check(b.temper(0,0) and not b.temper(0,0) and b.coins==coins-30,"bounded tempering")
+
+func combat():
+	var b=Battle.new()
+	b.begin()
+	var f=b.foes[0]
+	f.x=b.hero.x+92
+	f.hp=10000
+	f.state="warn"
+	b.step=2
+	b.attack_window=.5
+	b.act("claw",0)
+	check(f.lift>0 and f.state=="rest" and b.hit_pause>0,"launcher interrupts warning")
+	b.act("leap",0)
+	for i in 20:
+		b.tick(1.0/60,0,false)
+	var hp=f.hp
+	b.act("claw",0)
+	var base=roundi((b.attributes[3]+1-f.stats[4]*.33)*b.factor("火","木"))
+	check(f.lift>80 and hp-f.hp>base,"air pursuit")
+	for i in 76:
+		b.tick(1.0/60,0,false)
+	check(f.lift==0 and f.y==b.FLOOR_Y,"landing")
+	b.wave=2
+	b.spawn()
+	f=b.foes[0]
+	f.x=b.hero.x+80
+	b.step=2
+	b.attack_window=.5
+	b.act("claw",0)
+	check(f.lift==0,"boss resists launch")
+	b.energy=100
+	b.act("call",0)
+	check(b.frenzy>0 and b.energy==0 and b.partner<0,"solo burst")
+	b.cooldown.claw=0
+	b.act("claw",0)
+	check(b.cooldown.claw<b.REUSE.claw and b.energy==0,"burst attack cadence")
+	for i in 330:
+		b.tick(1.0/60,0,false)
+	check(b.frenzy==0,"burst expires")
 
 func systems():
 	var b=Battle.new()
@@ -192,12 +282,13 @@ func systems():
 	b.adopt(b.individual(1))
 	check(not b.evolve(2) and not b.evolve(3),"requirements")
 	b.coins=999
+	b.pills=4
 	for i in 3:
-		b.train(2)
+		b.use_pill(2)
 	b.essence=1
 	check(b.evolve(2) and b.team[2].kind==8 and b.evolve(3) and b.essence==0,"evolutions")
 	check(not b.set_move(0,2) and not b.set_move(0,10),"signature and level")
-	b.train(0)
+	b.use_pill(0)
 	check(b.set_move(0,10),"level unlock")
 	b.stones[3]=1
 	check(b.set_move(0,15) and b.stones[3]==0 and b.set_move(0,15),"stones")

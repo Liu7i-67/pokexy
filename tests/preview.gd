@@ -33,6 +33,8 @@ func run():
 	await shot("dex")
 	await shot("help")
 	await shot("stars")
+	b.rng.seed=143
+	b.team[0]=b.individual(3)
 	b.begin()
 	await shot("play","start")
 	b.act("flare",0)
@@ -40,13 +42,38 @@ func run():
 		b.tick(1.0/60,1,true)
 	await shot("play","action")
 	await shot("pause")
-	b.earned=b.complete(.9,31)
+	b.begin()
+	b.hero.x=b.foes[0].x-106
+	for i in 39:
+		b.tick(1.0/60,0,true)
+	b.act("leap",0)
+	for i in 14:
+		b.tick(1.0/60,0,true)
+	await shot("play","pursuit")
+	for wave in 3:
+		for f in b.foes:
+			b.strike(f,9999,true)
+		for i in 5:
+			b.tick(1.0/60,0,false)
 	await shot("win")
+	game.who=1
+	await shot("team","pills")
+	game.action("pill")
+	await shot("team","fed")
+	b.equip(1,b.materials(0)[0])
 	await shot("gear")
 	await shot("index")
 	await shot("forge")
 	b.adopt(b.individual(6))
 	b.leader=2
+	b.stage=2
+	b.begin()
+	b.ready=false
+	b.energy=100
+	b.act("call",0)
+	for i in 14:
+		b.tick(1.0/60,1,true)
+	await shot("play","frenzy")
 	b.stage=4
 	b.begin()
 	b.wave=2

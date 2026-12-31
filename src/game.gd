@@ -34,7 +34,7 @@ func _ready():
 		if kind!="ember":
 			for suffix in ["_face","_motion"]:
 				textures[kind+suffix]=load("res://art/"+kind+suffix+".png")
-	for key in ["sigils","silk","aureole","seals","sword","armor","ring","jar","book","seal","pouch","star","realm","spring","snow","summit","koi","bell","crane","frost","bloom","volt","valley","gate","moon","garden","ember","portrait","poses","tails","bud","dusk","warden","icon","coin","leaf","dash","claw","leap","flare","call"]:
+	for key in ["plaque","status","terrace","eaves","sigils","silk","aureole","seals","sword","armor","ring","jar","book","seal","pouch","star","realm","spring","snow","summit","koi","bell","crane","frost","bloom","volt","valley","gate","moon","garden","ember","portrait","poses","tails","bud","dusk","warden","icon","coin","leaf","dash","claw","leap","flare","call"]:
 		textures[key] = load("res://art/"+key+".png")
 	for key in ["tap","hit","slash","roar","jump","fire","coin","hurt"]:
 		sounds[key] = load("res://sound/"+key+".wav")
@@ -252,6 +252,39 @@ func bar(pos,w,h,ratio,base,shine):
 		box(Rect2(pos+Vector2(4,4),Vector2(length,h-8)),base,Color.TRANSPARENT,0,h/2)
 		box(Rect2(pos+Vector2(5,5),Vector2(length-2,(h-8)*0.38)),shine,Color.TRANSPARENT,0,h/3)
 
+func xp_bar(u,at,w):
+	var ratio=1.0 if u.lv>=b.MAX_LEVEL else float(u.xp)/b.xp_needed(u)
+	bar(at,w,25,ratio,Color("238963"),Color("71ffaf"))
+	label(b.xp_text(u),at+Vector2(w*.5,12),19,PAPER,3)
+
+func battlefield(shake):
+	var cam=(b.hero.x/W-.5)*-92
+	var w=maxf(W+130,2100)
+	var tint=[Color.WHITE,Color("ffccaa"),Color("91b1ff"),Color("acffdf"),Color("bef0ff"),Color("ffadbf")][b.stage]
+	pic(b.SCENES[b.stage],Vector2(W/2+cam,405)+shake,Vector2(w,810))
+	draw_rect(Rect2(0,745,W,H),Color("101e33"))
+	if b.stage==0:
+		pic("garden",Vector2(W/2+cam*.33,359)+shake,Vector2(w,810))
+	else:
+		for side in [-1,1]:
+			var x=0 if side==1 else W
+			transform(Vector2(x+cam*.26,0)+shake,0,Vector2(side,1))
+			pic("eaves",Vector2(175,230),Vector2(350,460),tint)
+		transform()
+	pic("terrace",Vector2(W/2+cam*.33,573)+shake,Vector2(w,480),tint)
+	for i in 27:
+		var x=fposmod(i*375.31-clock*(38+i)+55*sin(clock+i),W+80)-40
+		var y=fposmod(156*i+clock*(35+i),610)-80
+		transform(Vector2(x,y),i+clock*1.9)
+		match b.stage:
+			0,1: pic("leaf",Vector2.ZERO,Vector2(11+i%5*4,9+i%5*3),Color(1,1,1,.87))
+			3: draw_colored_polygon(PackedVector2Array([Vector2(-13,0),Vector2(1,-4),Vector2(12,0),Vector2(1,2)]),Color("9dce56"))
+			4: disk(Vector2.ZERO,2+i%4,Color("ffffffd8"))
+			_:
+				disk(Vector2.ZERO,7,Color("ffe28138"))
+				disk(Vector2.ZERO,2+i%2,Color("fff5aa"))
+	transform()
+
 func _draw():
 	draw_rect(Rect2(0,0,W,H),Color("10263b"))
 	transform()
@@ -260,19 +293,8 @@ func _draw():
 		draw_screen()
 		feedback()
 		return
-	var cam = (b.hero.x/W-0.5)*-92
-	var shake = Vector2(sin(clock*105),cos(clock*133))*b.shake
-	var tint = [Color.WHITE,Color("ffcfad"),Color("8aabed"),Color("9dffde"),Color("b5e4ff"),Color("ff94c2")][b.stage]
-	var bg_size = Vector2(maxf(W+130,2100),H)
-	pic(b.SCENES[b.stage],Vector2(W/2+cam,405)+shake,bg_size)
-	draw_rect(Rect2(0,753,W,H),Color("0c2236"))
-	pic("garden",Vector2(W/2+cam*0.33,359)+shake,Vector2(bg_size.x,810),tint)
-	for i in 23:
-		var x = fposmod(i*375.31-clock*(38+i)+55*sin(clock+i),W+80)-40
-		var y = fposmod(156*i+clock*(35+i),690)-80
-		transform(Vector2(x,y),i+clock*1.9)
-		pic("leaf",Vector2.ZERO,Vector2(11+i%5*4,9+i%5*3),Color(1,1,1,.87))
-	transform()
+	var shake=Vector2(sin(clock*105),cos(clock*133))*b.shake
+	battlefield(shake)
 	for trap in b.traps:
 		var pos = Vector2(trap.x,b.FLOOR_Y)
 		var hot = Color("ff5333") if b.stage==1 else Color("bc88ff")
@@ -326,7 +348,11 @@ func _draw():
 			disk(Vector2.ZERO,radius*.72,PAPER,GOLD,3)
 		transform()
 	for fx in b.effects:
-		draw_effect(fx)
+		if fx.kind not in ["mark","level","xp","notice"]:
+			draw_effect(fx)
+	for fx in b.effects:
+		if fx.kind in ["mark","level","xp","notice"]:
+			draw_effect(fx)
 	hud()
 	if mode!="play":
 		draw_screen()
@@ -457,7 +483,7 @@ func halo(u,pos):
 func enemy(f,shake):
 	var h=(232 if f.boss else 137)*f.unit.scale
 	var pos=Vector2(f.x,f.y)+shake
-	shadow(f.x,h/174.0)
+	shadow(f.x,h/174.0*(1.0-f.lift/400.0))
 	halo(f.unit,pos)
 	var bob=sin(clock*4+f.seed)
 	if f.flying:
@@ -469,7 +495,7 @@ func enemy(f,shake):
 		frame=5
 	elif f.release>0:
 		frame=6 if f.release>.13 else 7
-	elif f.hurt>.08:
+	elif f.hurt>.08 or f.lift>0:
 		frame=8
 	elif f.state=="walk" and not b.ready:
 		frame=[3,9,4,9][int((clock+f.seed)*10)%4]
@@ -484,8 +510,11 @@ func enemy(f,shake):
 		bar(pos+Vector2(-47,-h-12),94,15,float(f.hp)/f.max,Color("ec4646"),Color("ff9c70"))
 		label(b.form(f.unit)+el,pos+Vector2(-65,-h-4),21,Color(b.COLORS[el]),5)
 	elif f.boss:
-		bar(Vector2(W/2-230,115),460,27,float(f.hp)/f.max,Color("ba2741"),Color("ff6955"))
-		label(b.form(f.unit)+b.NAMES[f.kind]+"  ·  "+el,Vector2(W/2,127),22)
+		bar(Vector2(W/2-232,104),464,32,float(f.hp)/f.max,Color("ad1c34"),Color("ff613e"))
+		for i in range(1,10):
+			var x=W/2-228+i*45.6
+			draw_line(Vector2(x,108),Vector2(x,132),Color("2d132e94"),2)
+		label(b.form(f.unit)+b.NAMES[f.kind]+"  ·  "+el,Vector2(W/2,120),22)
 
 func hero_pose() -> int:
 	if b.dash>0:
@@ -546,6 +575,14 @@ func player(shake):
 	var pos = b.hero+shake
 	shadow(pos.x,b.primary().scale)
 	halo(b.primary(),pos)
+	if b.frenzy>0:
+		for i in 12:
+			var t=fmod(clock*1.9+i*.36,1.0)
+			var base=pos+Vector2(sin(i*3.7)*80,-t*175)
+			draw_line(base,base+Vector2(12,-28),Color(1,.65,.1,1-t),10*(1-t),true)
+		transform(pos,0,Vector2(1,.23))
+		draw_arc(Vector2.ZERO,107,0,TAU,56,GOLD,7,true)
+		transform()
 	var frame = hero_pose()
 	if b.grace>0.8:
 		disk(pos-Vector2(0,82),113,Color(0.25,.83,1,.17),Color("89fafa"),5)
@@ -553,7 +590,7 @@ func player(shake):
 	draw_hero(pos,b.face,frame,Color(1,1,1,.62) if dim else Color.WHITE)
 	if frame>=19:
 		var stroke=Color(1,.29,.06,.78) if b.primary().kind==3 else Color(b.COLORS[b.ELEMENT[b.primary().kind]])
-		transform(pos-Vector2(0,71),0,Vector2(b.face,1 if b.step!=2 else -1))
+		transform(pos-Vector2(0,71),0,Vector2(b.face,1 if b.step==1 else -1))
 		var radius = 178 if b.step==3 else 148
 		var end = lerpf(-.98,.74,1-b.swing/.2)
 		for i in 16:
@@ -568,6 +605,33 @@ func draw_effect(fx):
 	var pos = fx.p
 	var fade = minf(1,fx.ttl*5)
 	match fx.kind:
+		"damage":
+			var heavy=fx.duration>.6
+			var at=pos+Vector2(33*sin(fx.angle+1)*t,-90*t)
+			if fx.tag!="":
+				label(fx.tag,at-Vector2(0,37),24,Color(PAPER,fade),4,Color(INK,fade))
+			label(str(fx.data),at,43 if heavy else 32,Color(GOLD if heavy else PAPER,fade),6,Color(INK,fade))
+		"mark":
+			label(fx.data,Vector2(W-inset-190,144),25,Color(GOLD,fade),5,Color(INK,fade))
+		"xp":
+			var at=Vector2(inset+290,185-25*t)
+			var prefix="助战经验" if b.level==b.MAX_LEVEL else "经验"
+			label(prefix+" +%d"%fx.data,at,25,Color("adff94",fade),5,Color(INK,fade))
+		"level":
+			for i in 12:
+				var start=pos+Vector2(91*sin(i*2.4),0)
+				draw_line(start,start-Vector2(0,(176+66*cos(i))*t),Color(1,.86,.23,.48*(1-t)),9,true)
+			transform(pos,0,Vector2(1,.21))
+			draw_arc(Vector2.ZERO,56+128*t,0,TAU,56,Color(GOLD,fade),9,true)
+			transform()
+			var at=Vector2(inset+306,190-20*t)
+			label(fx.data,at,27,Color(GOLD,fade),7,Color("76251b",fade))
+		"launch":
+			transform(pos,0,Vector2(fx.angle,1))
+			for j in 3:
+				var a=lerpf(1.3,-1.25,t)+j*.21
+				draw_arc(Vector2(-52,-91),94+j*12,a,a+1.42,24,Color(GOLD,1-t),9-j*2,true)
+			transform()
 		"label","crit","hurt":
 			var col = {"label":PAPER,"crit":GOLD,"hurt":Color("ff6754")}[fx.kind]
 			label(fx.data,pos-Vector2(0,t*73),44 if fx.kind=="crit" else 33,Color(col,fade),7,Color(INK,fade))
@@ -584,7 +648,7 @@ func draw_effect(fx):
 			pic("coin",at,Vector2(38,38))
 			label("+"+fx.data,at+Vector2(39,0),27,GOLD)
 		"notice":
-			label(fx.data,pos,32,GOLD,7)
+			label(fx.data,pos,30,Color(GOLD,fade),6,Color(INK,fade))
 		"burst":
 			for i in 2:
 				var col=Color(b.COLORS[fx.data[i]],1-t)
@@ -600,24 +664,18 @@ func draw_effect(fx):
 func hud():
 	var left = inset+88
 	var edge = W-inset
-	box(Rect2(left,28,311,95),Color("172b3beb"),Color("bd8248"),3,25)
-	label(b.NAMES[b.primary().kind],Vector2(left+111,45),26,GOLD)
-	label("Lv."+str(b.level),Vector2(left+248,45),23)
-	bar(Vector2(left+27,61),266,29,float(b.hp)/b.max_hp,Color("e63936"),Color("ff8563"))
-	bar(Vector2(left+27,92),245,21,b.mp/b.max_mp,Color("2483d0"),Color("66dffa"))
-	label("%d / %d"%[b.hp,b.max_hp],Vector2(left+172,75),21,Color.WHITE,4)
-	label("%d / %d"%[int(b.mp),b.max_mp],Vector2(left+160,102),17,Color.WHITE,3)
-	disk(Vector2(left,76),61,INK,INK,8)
-	disk(Vector2(left,76),60,Color("af3823"),GOLD,4)
-	disk(Vector2(left,76),53,Color("ff9e29"),Color("ffe596"),2)
-	pic(portrait(b.primary().kind),Vector2(left,78),Vector2(116,116))
+	pic("status",Vector2(inset+226,83),Vector2(428,154))
+	label(b.NAMES[b.primary().kind],Vector2(left+132,44),25,GOLD,4)
+	label("Lv."+str(b.level),Vector2(left+247,44),22)
+	bar(Vector2(left+50,61),252,28,float(b.hp)/b.max_hp,Color("d92134"),Color("ff8563"))
+	bar(Vector2(left+50,89),236,22,b.mp/b.max_mp,Color("2267c1"),Color("66dffa"))
+	xp_bar(b.primary(),Vector2(left+48,111),221)
+	label("%d / %d"%[b.hp,b.max_hp],Vector2(left+175,75),21,Color.WHITE,4)
+	label("%d / %d"%[int(b.mp),b.max_mp],Vector2(left+169,100),18,Color.WHITE,3)
+	pic(portrait(b.primary().kind),Vector2(left,82),Vector2(118,118))
 	var center = W/2
-	box(Rect2(center-163,23,326,72),Color("183344e3"),Color("f1c891"),3,36)
-	for side in [-1,1]:
-		transform(Vector2(center+side*145,59),PI/4)
-		draw_rect(Rect2(-5,-5,10,10),GOLD)
-	transform()
-	label("%d - %d   "%[b.stage+1,b.wave+1]+b.CHAPTERS[b.stage],Vector2(center,58),31,PAPER,4)
+	pic("plaque",Vector2(center,57),Vector2(450,86))
+	label("%d - %d   "%[b.stage+1,b.wave+1]+b.CHAPTERS[b.stage],Vector2(center,56),29,PAPER,4)
 	box(Rect2(edge-324,40,173,58),Color("172b3beb"),Color("f3bf78"),3,29)
 	pic("coin",Vector2(edge-298,68),Vector2(55,55))
 	label(str(b.coins),Vector2(edge-221,68),32,GOLD,4)
@@ -625,7 +683,12 @@ func hud():
 	for side in [-1,1]:
 		box(Rect2(edge-79+side*10,50,12,36),PAPER,Color.TRANSPARENT,0,4)
 	if b.combo>0 and b.chain>=2:
-		label(str(b.chain)+" 连击",Vector2(inset+153,196),44,GOLD,8,Color("813321"))
+		transform(Vector2(inset+124,242),-.11)
+		var punch=1.0+.2*clampf((b.combo-1.64)/.16,0,1)
+		label(str(b.chain),Vector2(-40,0),int(64*punch),GOLD,8,Color("73201d"))
+		label("连击",Vector2(38,8),32,PAPER,6,Color("73201d"))
+		draw_line(Vector2(-81,39),Vector2(-81+b.combo*86,39),GOLD,4,true)
+		transform()
 	disk(stick,113,Color("12213379"),Color("ffdfa0ca"),4)
 	disk(stick,99,Color("23455838"),Color("fff4bf72"),2)
 	for side in [-1,1]:
@@ -643,7 +706,7 @@ func hud():
 		var c = controls[key]
 		var pt = Vector2(c.x,c.y)
 		var rad = c.z*(0.91 if touch.values().has(key) else 1.0)
-		var charged=key=="call" and b.partner>=0 and b.energy==100
+		var charged=key=="call" and b.energy==100
 		if charged:
 			disk(pt,rad+7+sin(clock*7)*5,Color("ffb03466"),GOLD,4)
 		var native=key=="flare" and b.primary().move==b.primary().kind
@@ -651,7 +714,7 @@ func hud():
 			sigil(b.primary().kind,pt,rad*2)
 		else:
 			pic(key,pt,Vector2.ONE*rad*2)
-		if key=="call" and b.partner>=0 and b.energy>0:
+		if key=="call" and b.energy>0:
 			draw_arc(pt,rad*.98,-PI/2,-PI/2+TAU*b.energy/100.0,60,GOLD,6,true)
 		if key=="flare" and not native and b.spell()[1]!="火":
 			disk(pt,rad*.58,Color("21384c"),Color(b.COLORS[b.spell()[1]]),3)
@@ -659,21 +722,29 @@ func hud():
 		if key=="call" and b.partner>=0:
 			pic(portrait(b.partner),pt,Vector2.ONE*rad*1.51)
 		var cd = b.cooldown.get(key,0.0)
-		if key=="call" and b.partner<0 or key=="flare" and b.mp<b.cost():
+		if (key=="call" and b.partner<0 and not charged) or (key=="flare" and b.mp<b.cost()):
 			disk(pt,rad*.81,Color("0d183184"))
 		elif cd>0 and not charged and key not in ["claw","leap"]:
 			disk(pt,rad*.81,Color("0d1831af"))
 			draw_arc(pt,rad*.76,-PI/2,-PI/2+TAU*(1-cd/b.REUSE[key]),56,GOLD,4,true)
 			label("%.1f"%cd,pt,30)
-		label("合鸣" if charged else (b.spell()[0] if key=="flare" else LABELS[key]),pt+Vector2(0,rad*.78),26 if key=="claw" else 22,Color.WHITE,6)
+		var caption=b.spell()[0] if key=="flare" else LABELS[key]
+		if key=="call":
+			caption="爆发" if b.partner<0 else ("合鸣" if charged else "召唤")
+		label(caption,pt+Vector2(0,rad*.78),26 if key=="claw" else 22,Color.WHITE,6)
 	if not b.ready:
 		label("%02d:%02d"%[int(b.now/60),int(b.now)%60],Vector2(center,705),27,GOLD)
-		if b.partner>=0:
-			bar(Vector2(center-142,737),284,21,b.energy*.01,Color("d26c1d"),GOLD)
-			label("点召唤释放合鸣" if b.energy==100 else "合鸣   %d%%"%b.energy,Vector2(center,774),22,PAPER)
+		var ratio=b.frenzy/b.FRENZY_TIME if b.frenzy>0 else b.energy*.01
+		bar(Vector2(center-142,737),284,21,ratio,Color("d24417"),GOLD)
+		var hint="战意   %d%%"%b.energy
+		if b.frenzy>0:
+			hint="灵焰爆发   %.1f 秒"%b.frenzy
+		elif b.energy==100:
+			hint="点合鸣发动双灵合击" if b.partner>=0 else "点爆发强化攻击"
+		label(hint,Vector2(center,774),22,PAPER)
 	if b.ready:
-		label("滑动摇杆移动    长按普攻连击",Vector2(center,697),26,PAPER,6)
-		label("点左上头像查看战斗信息" if not b.trial else "试炼   ·   "+["破釜","踏风","同心"][b.blessing],Vector2(center,736),22,GOLD,4)
+		label("长按普攻挑空小怪，跳起追击",Vector2(center,697),26,PAPER,6)
+		label("击败敌人得经验，首领必掉经验丹" if not b.trial else "试炼   ·   "+["破釜","踏风","同心"][b.blessing],Vector2(center,736),22,GOLD,4)
 
 func menu_button(key,txt,area:Rect2,active=true,bright=false,px=27):
 	var bg = Color("f4ab43") if bright else Color("29495e")

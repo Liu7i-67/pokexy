@@ -38,7 +38,7 @@ const ICONS = ["sword","armor","ring","jar"]
 const SETS = ["枫火","云霞","月影","碧波","霜华","天雷"]
 const SUFFIX = ["刃","甲","佩"]
 const RELICS = ["枫火葫芦","云霞履","月影镜","碧波珠","霜华扇","天雷鼓"]
-const TRAITS = ["每 6 秒回复 8% 生命","闪避冷却缩短 30%","每波开始获得 2 秒护盾","战技只消耗 15 法力","战技命中减速敌群","合鸣充能提高 50%"]
+const TRAITS = ["每 6 秒回复 8% 生命","闪避冷却缩短 30%","每波开始获得 2 秒护盾","战技只消耗 15 法力","战技命中减速敌群","战意积累提高 50%"]
 const GEAR_STAT = [3,4,0,1]
 # name, element, base damage, effect. 0..9 signature, 10..11 level, 12..19 stone.
 const MOVES = [
@@ -50,9 +50,12 @@ const MOVES = [
 	["水镜","水",43,"guard"],["金针","金",62,"bolt"],["风刃","风",46,"fan"],["寒潮","冰",53,"slow"]]
 const EFFECT = {"heal":"回复生命","chain":"连锁伤害","guard":"短暂无敌","bolt":"穿透重击","fan":"三向齐射","slow":"减速敌群"}
 const STONE = [12,13,14,15,16,17,18,19,12,13]
-const SAVE_KEYS = ["team","marks","tokens","stones","gear","catalog","seen","leader","assist","stars","coins","stage","unlocked","cleared","essence","claims","wins"]
+const MAX_LEVEL = 20
+const PILL_XP = 90
+const SAVE_KEYS = ["pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","stars","coins","stage","unlocked","cleared","essence","claims","wins"]
 var rng = RandomNumberGenerator.new()
 var coins := 0
+var pills := 0
 var stage := 0
 var unlocked := 0
 var cleared := false
@@ -72,7 +75,6 @@ var wins := 0
 var haul := {}
 var level:int:
 	get: return team[leader].lv
-	set(value): team[leader].lv=value
 var partner:int:
 	get: return team[assist].kind if assist>=0 else -1
 var collected:int:
@@ -97,7 +99,7 @@ func individual(kind:int) -> Dictionary:
 	var size=1 if roll<.01 else (-1 if roll<.02 else 0)
 	var options=[0,3,4] if size>0 else [1,2]
 	var holy=rng.randf()<.001
-	return {"kind":kind,"lv":1,"iv":iv,"hidden":rng.randf()<.05,"size":size,
+	return {"kind":kind,"lv":1,"xp":0,"iv":iv,"hidden":rng.randf()<.05,"size":size,
 		"scale":1.0+size*rng.randf_range(.10,.50),"boost":options[rng.randi()%options.size()] if size else -1,
 		"halo":Color.from_hsv(rng.randf(),.69,1).to_html(false) if holy else "",
 		"bless":rng.randi_range(0,4) if holy else -1,"move":kind,"learned":[],"worn":[-1,-1,-1,-1]}
@@ -116,13 +118,14 @@ func export_data() -> Dictionary:
 	return data.duplicate(true)
 
 func restore(data:Dictionary):
+	pills=0
 	if data.has("team") and not data.team.is_empty():
 		for key in SAVE_KEYS:
 			if data.has(key):
 				set(key,data[key])
 	elif data.has("level"):
 		coins=data.get("coins",0)
-		level=clampi(data.level,1,20)
+		team[leader].lv=clampi(data.level,1,MAX_LEVEL)
 		stage=clampi(data.get("stage",0),0,2)
 		unlocked=clampi(data.get("unlocked",0),0,2)
 		for i in 3:
@@ -135,6 +138,10 @@ func restore(data:Dictionary):
 		if data.get("cleared",false):
 			unlocked=3
 			stars[2]=1
+
+	# Both the roster and unclaimed marks from earlier saves lack XP.
+	for u in team+marks:
+		u.xp=clampi(u.get("xp",0),0,xp_needed(u)-1) if u.lv<MAX_LEVEL else 0
 
 func form(unit):
 	return ("圣" if unit.bless>=0 else "")+("巨灵" if unit.size>0 else ("玲珑" if unit.size<0 else ""))
@@ -161,16 +168,30 @@ func stats(unit) -> Array:
 		scores.append(roundi(v))
 	return scores
 
-func price(id=-1):
-	return 18+12*(team[leader if id<0 else id].lv-1)
+func xp_needed(u):
+	return 60+12*(u.lv-1)
 
-func train(id):
-	var u=team[id]
-	if u.lv>=20 or coins<price(id):
-		return false
-	coins-=price(id)
-	u.lv+=1
-	return true
+func xp_text(u):
+	return "已满级" if u.lv>=MAX_LEVEL else "经验 %d / %d"%[u.xp,xp_needed(u)]
+
+# Return the actual gain, excluding any overflow beyond the level cap.
+func add_xp(u,amount):
+	if amount<=0 or u.lv>=MAX_LEVEL:
+		return 0
+	u.xp+=amount
+	while u.lv<MAX_LEVEL and u.xp>=xp_needed(u):
+		u.xp-=xp_needed(u)
+		u.lv+=1
+	if u.lv==MAX_LEVEL:
+		amount-=u.xp
+		u.xp=0
+	return amount
+
+func use_pill(id):
+	if id<0 or id>=team.size() or pills<=0 or team[id].lv>=MAX_LEVEL:
+		return 0
+	pills-=1
+	return add_xp(team[id],PILL_XP)
 
 func evo_target(k):
 	return {0:8,1:9}.get(k,-1)
@@ -266,6 +287,21 @@ func equip(who,idx):
 		team[who].worn[slot]=idx
 	return true
 
+func temper_cost(item):
+	return 30+10*floori(item.id/4.0)
+
+func temper(who,slot):
+	var idx=team[who].worn[slot]
+	if idx<0:
+		return false
+	var item=gear[idx]
+	var cost=temper_cost(item)
+	if coins<cost or item.value>=span(item.id)[1]:
+		return false
+	coins-=cost
+	item.value+=1
+	return true
+
 func materials(region):
 	var result=[]
 	for slot in 3:
@@ -288,6 +324,9 @@ func record(tag,count=1):
 	haul[tag]=haul.get(tag,0)+count
 
 func drops(u,boss):
+	if boss:
+		pills+=1
+		record("经验丹")
 	var k=u.kind
 	if rng.randf()<.1:
 		marks.append(u.duplicate(true))

@@ -33,6 +33,12 @@ var trap_time := 0.0
 var effects: Array[Dictionary] = []
 var wave := 0
 var gain := 0
+var start_level := 1
+var xp_gain := 0
+var ally_xp_gain := 0
+var frenzy := 0.0
+var hit_pause := 0.0
+const FRENZY_TIME = 5.0
 var attributes=[]
 var max_mp=100
 var best=0
@@ -76,12 +82,8 @@ func primary():
 func spell():
 	return MOVES[primary().move]
 
-func begin():
+func refresh_stats():
 	attributes=stats(primary())
-	energy=0
-	perfect=false
-	if not trial:
-		blessing=-1
 	if blessing==0:
 		attributes[3]=roundi(attributes[3]*1.35)
 		attributes[0]=roundi(attributes[0]*.75)
@@ -89,6 +91,18 @@ func begin():
 		attributes[2]=roundi(attributes[2]*1.17)
 	max_hp=attributes[0]
 	max_mp=attributes[1]
+
+func begin():
+	if not trial:
+		blessing=-1
+	refresh_stats()
+	energy=0
+	perfect=false
+	start_level=level
+	xp_gain=0
+	ally_xp_gain=0
+	frenzy=0
+	hit_pause=0
 	hp=max_hp
 	mp=max_mp
 	haul.clear()
@@ -139,17 +153,32 @@ func spawn():
 		if not ready:
 			x=width-x if hero.x>width*.5 else x
 		var a=stats(u)
-		var life=roundi(a[0]*(3.5 if boss else (.51 if flying else .66))*(1+.39*stage)*(1.48 if trial else 1.0))
+		var life=roundi(a[0]*(5.0 if boss else (.68 if flying else 1.04))*(1+.39*stage)*(1.48 if trial else 1.0))
 		foes.append({"kind":kind,"x":x,"y":FLOOR_Y-(146 if flying else 0),"hp":life,"max":life,
 			"timer":.88+j*.38,"state":"walk","dir":-1.0,"hurt":0.0,"seed":j*2.1,"turn":0,"push":0.0,
-			"release":0.0,"charged":false,"unit":u,"stats":a,"boss":boss,"flying":flying,"ranged":flying or kind in [3,4,7,8]})
+			"lift":0.0,"air_v":0.0,"release":0.0,"charged":false,"unit":u,"stats":a,"boss":boss,"flying":flying,"ranged":flying or kind in [3,4,7,8]})
 
-func upgrade():
-	if train(leader):
-		attributes=stats(primary())
-		max_hp=attributes[0]
-		hp=mini(max_hp,hp+36)
-		cue.emit("coin")
+func award_xp(boss):
+	var reward=(12+4*stage)*(4 if boss else 1)
+	var old_level=level
+	var gained=add_xp(primary(),reward)
+	xp_gain+=gained
+	var ally_gain=0
+	if assist>=0 and assist!=leader:
+		ally_gain=add_xp(team[assist],reward)
+		ally_xp_gain+=ally_gain
+	if level!=old_level:
+		var lost_hp=max_hp-hp
+		var spent_mp=max_mp-mp
+		refresh_stats()
+		hp=max_hp-lost_hp
+		mp=max_mp-spent_mp
+		var skill="   领悟"+MOVES[10 if level==2 else 11][0] if level in [2,5] else ""
+		effect(hero,"level",1.22,"升至 %d 级"%level+skill)
+	elif gained>0:
+		effect(hero-Vector2(0,178),"xp",.69,gained)
+	elif ally_gain>0:
+		effect(hero-Vector2(0,178),"xp",.69,ally_gain)
 
 func special(u,ally=false):
 	var skill=MOVES[u.move]
@@ -169,8 +198,22 @@ func special(u,ally=false):
 			var power=roundi(skill[2]*.9+a[3]+extra) if ally else roundi(a[3]*.78)
 			strike(f,power,true,skill[1])
 
-func effect(pos: Vector2, kind: String, duration: float, data = "", angle = 0.0):
-	effects.append({"p":pos,"kind":kind,"ttl":duration,"duration":duration,"data":data,"angle":angle})
+func effect(pos: Vector2, kind: String, duration: float, data = "", angle = 0.0, tag = ""):
+	# Group simultaneous rewards and hits so a full-screen attack stays legible.
+	if kind in ["level","xp","notice","mark","damage"]:
+		for old in effects.duplicate():
+			if kind=="level" and old.kind=="xp":
+				effects.erase(old)
+			if old.kind!=kind:
+				continue
+			if kind=="damage" and (old.angle!=angle or old.duration-old.ttl>.12):
+				continue
+			if kind in ["xp","damage"]:
+				data+=old.data
+				if tag!=old.tag:
+					tag=""
+			effects.erase(old)
+	effects.append({"p":pos,"kind":kind,"ttl":duration,"duration":duration,"data":data,"angle":angle,"tag":tag})
 
 func nearest():
 	var distance := INF
@@ -214,7 +257,19 @@ func act(key: String, axis: float):
 		for f in foes:
 			var gap = (f.x-hero.x)*face
 			if gap >= -50 and gap < reach + (64 if f.boss else 0) and absf(f.y-hero.y) < (205 if step == 3 or f.boss else 138):
-				strike(f,[0,1,5,18][step]+attributes[3],step == 3)
+				var pursuit=jumps>0 and (f.lift>0 or f.flying)
+				var power=[0,1,5,18][step]+attributes[3]
+				strike(f,roundi(power*1.35) if pursuit else power,step==3 or pursuit)
+				if f.hp>0 and step==3 and jumps==0 and not f.boss and not f.flying and f.lift<=0:
+					f.air_v=-710.0
+					f.lift=1.0
+					f.push=face*175
+					f.state="rest"
+					f.timer=.25
+					effect(Vector2(f.x,f.y-10),"launch",.35,"",face)
+				elif pursuit and f.lift>0:
+					f.air_v=minf(f.air_v,-175) if f.lift<150 else maxf(f.air_v,0)
+					f.push=face*88
 	elif key == "flare":
 		if mp < cost():
 			effect(hero-Vector2(0,198),"label",0.65,"灵力不足")
@@ -232,14 +287,21 @@ func act(key: String, axis: float):
 		special(primary())
 		cue.emit("fire")
 	elif key == "call":
-		if partner == -1:
-			effect(hero-Vector2(0,196),"label",.9,"回到山海图契约伙伴")
+		var burst=energy==100
+		if partner<0 and not burst:
+			effect(hero-Vector2(0,196),"label",.9,"命中敌人积攒战意")
 			return
 		cue.emit("roar")
-		effect(hero-Vector2(0,184),"ally",.95,partner)
-		var burst=energy==100
-		special(team[assist],true)
 		if burst:
+			frenzy=FRENZY_TIME
+			energy=0
+			grace=maxf(grace,1.15)
+			if partner<0:
+				effect(Vector2(width*.5,179),"notice",.95,"灵焰爆发")
+		if partner>=0:
+			effect(hero-Vector2(0,184),"ally",.95,partner)
+			special(team[assist],true)
+		if burst and partner>=0:
 			var first=spell()[1]
 			var second=MOVES[team[assist].move][1]
 			effect(hero-Vector2(0,95),"burst",.69,[first,second])
@@ -247,23 +309,22 @@ func act(key: String, axis: float):
 			for f in foes:
 				strike(f,58+attributes[3],true,first)
 				strike(f,50+stats(team[assist])[3],true,second)
-			energy=0
-			grace=maxf(grace,1.15)
 			shake=10
 	cooldown[key] = REUSE[key]*(.6 if key=="dash" and blessing==1 else 1.0)*(.7 if key=="dash" and relic(1) else 1.0)
 
+	if key=="claw" and frenzy>0:
+		cooldown.claw*=.70
+
 func strike(f: Dictionary, amount: int, strong: bool, elem=""):
-	if f.hp <= 0:
+	if ended or f.hp <= 0:
 		return
 	if elem=="":
 		elem=ELEMENT[primary().kind]
 	var mult=factor(elem,ELEMENT[f.kind])
-	amount=maxi(1,roundi((amount-f.stats[4]*.33)*mult))
+	amount=maxi(1,roundi((amount*(1.25 if frenzy>0 else 1.0)-f.stats[4]*.33)*mult))
 	f.hp -= amount
-	if strong and mult!=1.0:
-		effect(Vector2(f.x,f.y-182),"label",.48,"克制" if mult>1 else "抵抗")
 	chain += 1
-	if partner>=0:
+	if frenzy<=0:
 		energy=mini(100,energy+roundi((8 if mult>1 else 5)*(2 if blessing==2 else 1)*(1.5 if relic(5) else 1.0)))
 	best=maxi(best,chain)
 	combo = 1.8
@@ -272,10 +333,14 @@ func strike(f: Dictionary, amount: int, strong: bool, elem=""):
 	f.push = signf(f.x-hero.x) * (420 if strong else 135) if not f.boss else 0
 	var pos = Vector2(f.x,f.y-(124 if f.boss else 68))
 	effect(pos,"spark",0.26)
-	effect(pos-Vector2(0,62),"crit" if strong else "label",0.57,str(amount))
+	var tag=("克制" if mult>1 else "抵抗") if strong and mult!=1 else ""
+	effect(pos-Vector2(0,83),"damage",.62 if strong else .55,amount,wave*10+f.seed,tag)
+	if strong and f.hp>0:
+		hit_pause=.045
 	shake = 5 if strong else 2
 	cue.emit("hit")
 	if f.hp <= 0:
+		award_xp(f.boss)
 		var reward=(24 if f.boss else 6)+stage*2
 		if trial:
 			reward*=2
@@ -285,7 +350,7 @@ func strike(f: Dictionary, amount: int, strong: bool, elem=""):
 		var before=marks.size()
 		drops(f.unit,f.boss)
 		if marks.size()>before:
-			effect(Vector2(width/2,172),"notice",1.3,"获得印记   "+NAMES[f.kind])
+			effect(Vector2.ZERO,"mark",1.3,NAMES[f.kind]+"印记 +1")
 		cue.emit("coin")
 
 func hurt(amount:int, elem="", attack=19):
@@ -296,7 +361,8 @@ func hurt(amount:int, elem="", attack=19):
 			perfect=true
 			mp=minf(max_mp,mp+25)
 			cooldown.flare=0.0
-			energy=mini(100,energy+28)
+			if frenzy<=0:
+				energy=mini(100,energy+28)
 			slow=maxf(slow,.7)
 			cue.emit("jump")
 			effect(hero-Vector2(0,192),"crit",.85,"完美闪避")
@@ -315,6 +381,13 @@ func hurt(amount:int, elem="", attack=19):
 
 func update_foe(f: Dictionary, dt: float):
 	f.hurt = maxf(0,f.hurt-dt)
+	if f.lift>0:
+		f.air_v+=1800*dt
+		f.lift=maxf(0,f.lift-f.air_v*dt)
+		f.y=FLOOR_Y-f.lift
+		f.x=clampf(f.x+f.push*dt,85,width-85)
+		f.push*=exp(-dt*6)
+		return
 	f.timer -= dt
 	f.release=maxf(0,f.release-dt)
 	var dx = hero.x-f.x
@@ -389,6 +462,13 @@ func update_foe(f: Dictionary, dt: float):
 func tick(dt: float, axis: float, attacking: bool):
 	if ended:
 		return
+	if hit_pause>0:
+		var paused=minf(dt,hit_pause)
+		hit_pause-=paused
+		dt-=paused
+		if dt<=0:
+			return
+	frenzy=maxf(0,frenzy-dt)
 	for fx in effects.duplicate():
 		fx.ttl -= dt
 		if fx.ttl<=0:
@@ -471,7 +551,7 @@ func tick(dt: float, axis: float, attacking: bool):
 			wave += 1
 			spawn()
 			grace = maxf(grace,1.15)
-			effect(Vector2(width/2,142),"notice",1.7,"首领降临   "+NAMES[foes[0].kind] if wave==2 else "第二波来袭")
+			effect(Vector2(width/2,655),"notice",1.7,"首领降临   "+NAMES[foes[0].kind] if wave==2 else "第二波来袭")
 		else:
 			ended = true
 			earned=complete(float(hp)/max_hp,now)

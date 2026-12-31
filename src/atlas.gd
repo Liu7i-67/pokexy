@@ -142,12 +142,8 @@ func world():
 	label(b.NAMES[b.primary().kind]+"   Lv."+str(b.level),Vector2(left+211,53),28,PAPER,0)
 	label("助战  "+(b.NAMES[b.partner] if b.partner>=0 else "待结契"),Vector2(left+211,84),22,AQUA,0)
 	buttons.team=Rect2(left,11,352,112)
-	box(area(541,-31,358,123),LACQUER,GOLD,3,38)
-	txt("灵 兽 行 记",720,45,44,GOLD)
-	for side in [-1,1]:
-		transform(pos(720+side*148,45),PI/4)
-		draw_rect(Rect2(-6,-6,12,12),GOLD)
-	transform()
+	pic("plaque",pos(720,48),Vector2(495,95))
+	txt("灵 兽 行 记",720,48,38,GOLD)
 	box(Rect2(right-432,27,334,73),LACQUER,COPPER,3,32)
 	pic("star",Vector2(right-391,64),Vector2.ONE*48)
 	label(str(b.star_sum())+"/18",Vector2(right-315,64),26,PAPER,0)
@@ -168,6 +164,8 @@ func world():
 		var badge=0
 		if i==1:
 			badge=b.marks.size()
+		if i==6:
+			badge=b.pills
 		if i==5:
 			badge=floori(b.star_sum()/3.0)-b.claims.size()
 		if badge>0:
@@ -205,7 +203,7 @@ func stage_info():
 		portrait_at(k,pos(x,291),73 if kinds.size()>6 else 82)
 		txt(b.ELEMENT[k],x,354,22,Color(b.COLORS[b.ELEMENT[k]]))
 	line(741,389,560)
-	txt("掉落   "+b.SETS[b.stage]+"套装  ·  契约令  ·  技能石",1024,431,26)
+	txt(b.SETS[b.stage]+"套装  ·  契约令  ·  技能石  ·  经验丹",1024,431,25)
 	txt("首次通关赠首领印记、玄令和三件装备",1024,484,24,AQUA)
 	txt("三星   通关  /  剩余生命六成  /  45 秒内",1024,536,23,MUTED)
 	var mult=b.factor(b.spell()[1],b.ELEMENT[boss])
@@ -223,7 +221,7 @@ func boons():
 		disk(pos(mid,312),77,DARK,COPPER,3)
 		art(["sword","dash","seal"][i],mid,312,113)
 		txt(["破釜","踏风","同心"][i],mid,431,37,GOLD)
-		txt(["攻击提高 35%","速度提高 17%","合鸣积累翻倍"][i],mid,492,25)
+		txt(["攻击提高 35%","速度提高 17%","战意积累翻倍"][i],mid,492,25)
 		txt(["最大生命降低 25%","回蓝加快，闪避冷却缩短","助战生命越高，合击越强"][i],mid,542,23,AQUA)
 		use_button("boon"+str(i),"选择并开战",x+46,590,286,78,true,i!=2 or b.assist>=0)
 
@@ -340,7 +338,7 @@ func dex():
 		transform()
 
 func roster():
-	heading("御兽","选一只主控，一只助战   ·   个体按契约顺序排列")
+	heading("御兽","主控与助战杀敌得经验   ·   首领必掉经验丹")
 	for j in 5:
 		var idx=page*5+j
 		if idx>=b.team.size():
@@ -357,20 +355,24 @@ func roster():
 	var u=b.team[who]
 	specimen(u,667,284,169)
 	txt(b.form(u)+b.NAMES[u.kind]+"   Lv."+str(u.lv),1035,208,31,GOLD)
-	txt(b.talent(u),1035,256,25,AQUA)
+	xp_bar(u,pos(841,234),386)
+	txt(b.talent(u),1035,275,23,AQUA)
 	var info=[]
 	if u.boost>=0:
 		info.append(b.STAT[u.boost]+" +30%")
 	if u.bless>=0:
 		info.append(b.STAT[u.bless]+" +50%")
-	txt("  ".join(info) if info.size() else "普通形态   ·   "+b.ELEMENT[u.kind]+"系",1035,298,22,MUTED)
+	txt("  ".join(info) if info.size() else "普通形态   ·   "+b.ELEMENT[u.kind]+"系",1035,307,21,MUTED)
 	use_button("lead","当前主控" if who==b.leader else "设为主控",814,333,219,62,who!=b.leader,who!=b.leader,24)
 	use_button("assist","正在助战" if who==b.assist else "设为助战",1048,333,216,62,false,who!=b.leader and who!=b.assist,24)
 	line(550,412,753)
 	txt("种族 / 个体",633,484,21,MUTED)
 	txt("能力",633,528,23,GOLD)
 	values(u,755,445)
-	use_button("train","提升等级  "+str(b.price(who))+"币" if u.lv<20 else "等级已满",557,583,320,65,true,b.coins>=b.price(who) and u.lv<20,24)
+	var full=u.lv>=b.MAX_LEVEL
+	var amount=mini(b.PILL_XP,b.xp_needed(u)-u.xp) if u.lv==b.MAX_LEVEL-1 else b.PILL_XP
+	var pill_label="已满级" if full else "服用经验丹 +%d   剩%d颗"%[amount,b.pills]
+	use_button("pill",pill_label,557,583,320,65,true,b.pills>0 and not full,22)
 	var evo=b.evo_target(u.kind)
 	var eligible=(u.kind==0 and u.lv>=4) or (u.kind==1 and b.essence>=1)
 	var desc="无后续进化"
@@ -453,7 +455,13 @@ func equipment():
 		if items.is_empty():
 			txt("首胜得三件装备，可入炉合法宝",955,458,26)
 			use_button("index","查看获取途径",817,525,290,72,true)
-		pager(ceili(items.size()/4.0),676,733,458)
+		var worn=u.worn[slot]
+		if worn>=0:
+			var target=b.gear[worn]
+			var price=b.temper_cost(target)
+			var capped=target.value>=b.span(target.id)[1]
+			use_button("temper","已淬满" if capped else "淬炼 +1  ·  %d币"%price,615,676,238,59,true,not capped and b.coins>=price,22)
+		pager(ceili(items.size()/4.0),676,874,427)
 		return
 	for j in 6:
 		var y=255+j*80
@@ -506,8 +514,8 @@ func help():
 	line(130,406,1180)
 	txt("克制伤害 ×1.5   ·   逆克 ×0.75   ·   普攻看主控属性，战技与助战看招式属性",720,454,25,GOLD)
 	txt("灵兽被击败后有 10% 留下印记。用契约令尝试结契，天令必成。",720,511,25)
-	txt("首胜得装备与首领印记。御兽中可升级、进化与选招，行囊中可换装。",720,561,25)
-	txt("闪避躲过伤害可刷新战技。连击蓄满合鸣后，点召唤发动双灵合击。",720,614,25)
+	txt("主控和助战杀敌升级，首领必掉经验丹。御兽可服丹，行囊可用灵币淬炼装备。",720,561,25)
+	txt("第三击挑空地面小怪，跳起追击伤害更高。战意满时按爆发或合鸣，强化 5 秒。",720,614,25)
 	use_button("audio","音效   "+("关" if quiet else "开"),547,658,340,70,true)
 
 func result():
@@ -516,15 +524,21 @@ func result():
 	var u=b.primary()
 	heading("歇一歇" if paused else ("通关" if won else "惜败"),b.CHAPTERS[b.stage]+("   ·   试炼" if b.trial else "   ·   巡游"))
 	specimen(u,361,363,225)
-	txt(b.NAMES[u.kind]+"    Lv."+str(u.lv),361,556,32,GOLD)
-	txt(b.talent(u),361,603,24,AQUA)
+	var levels="Lv.%d"%u.lv if u.lv==b.start_level else "Lv.%d  至  %d级"%[b.start_level,u.lv]
+	txt(b.NAMES[u.kind]+"    "+levels,361,556,30,GOLD)
+	xp_bar(u,pos(184,583),355)
+	var gains="主控经验 +%d"%b.xp_gain
+	if b.assist>=0:
+		gains+="    助战 +%d"%b.ally_xp_gain
+	txt(gains,361,627,23,AQUA)
 	if paused:
 		txt("主控   "+b.ELEMENT[u.kind]+"系    ·    "+b.spell()[0]+"   "+b.EFFECT[b.spell()[3]],908,232,30,GOLD)
 		txt("每次施放消耗 %d 法力"%b.cost(),908,272,23,MUTED)
-		txt(b.STORY[u.kind],908,311,24)
+		txt("第三击挑空小怪，跳起追击伤害提高 35%",908,311,24)
 		txt("生命 %d / %d      法力 %d / %d"%[b.hp,b.max_hp,b.mp,b.max_mp],908,377,26)
 		txt("助战    "+("未结契" if b.partner<0 else b.NAMES[b.partner]+"   ·   "+b.MOVES[b.team[b.assist].move][0]),908,451,26,AQUA)
-		use_button("audio","音效  "+("关" if quiet else "开"),763,513,290,65)
+		txt("战意满时按 I 或点爆发 / 合鸣，强化 5 秒",908,509,24,GOLD)
+		use_button("audio","音效  "+("关" if quiet else "开"),763,546,290,65)
 	else:
 		txt("%.1f 秒     %d 连击     +%d 灵币"%[b.now,b.best,b.gain],912,213,32,GOLD)
 		if won:
@@ -657,10 +671,22 @@ func action(key):
 				slot=3
 				go("gear")
 				tell("炼成 "+b.item_name(region*4+3)+"   ·   记得穿戴")
-		"train":
-			if b.train(who):
+		"pill":
+			var before=b.team[who].lv
+			var amount=b.use_pill(who)
+			if amount>0:
 				sound("coin")
-				tell("升至 %d 级"%b.team[who].lv+("  ·  领悟新招式" if b.team[who].lv in [2,5] else ""))
+				var after=b.team[who].lv
+				var msg="经验 +%d"%amount
+				if after>before:
+					msg+="   升至 %d 级"%after
+					if after in [2,5]:
+						msg+="   领悟"+b.MOVES[10 if after==2 else 11][0]
+				tell(msg)
+		"temper":
+			if b.temper(who,slot):
+				sound("coin")
+				tell("淬炼成功   "+b.SLOTS[slot]+"加成 +1")
 		"evolve":
 			if b.evolve(who):
 				sound("roar")

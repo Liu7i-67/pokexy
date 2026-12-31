@@ -34,7 +34,7 @@ func play(dt):
 		b.act("call",axis)
 	if target and target.state=="warn" and target.timer<.15 and b.cooldown.dash<=0:
 		b.act("dash",axis)
-	if target and absf(dx)<170 and target.flying and b.jumps==0:
+	if target and absf(dx)<170 and (target.flying or target.lift>0) and b.jumps==0:
 		b.act("leap",axis)
 	b.tick(dt,axis,true)
 
@@ -64,7 +64,7 @@ func _process(_delta):
 				273:scene.action("back")
 				279:scene.action("team")
 				291:scene.action("unit1")
-				303,312,321:scene.action("train")
+				312:scene.action("pill")
 				358:scene.action("evolve")
 				405:scene.action("lead")
 				429:scene.action("back")
@@ -76,7 +76,7 @@ func _process(_delta):
 					b.adopt(b.individual(6))
 					b.leader=2
 					b.assist=1
-					b.level=11
+					b.team[b.leader].lv=11
 					b.stage=5
 					b.unlocked=5
 					scene.action("isle5")
