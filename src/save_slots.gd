@@ -19,7 +19,7 @@ func readable(data:Dictionary) -> bool:
 		return data.get("level") is int
 	if not data.team is Array or data.team.is_empty():
 		return false
-	for key in ["marks","gear","stars","tokens","stones","seen","catalog","claims"]:
+	for key in ["marks","gear","tokens","stones","seen","catalog"]:
 		if not data.get(key,[]) is Array:
 			return false
 	if data.get("leader",0)<0 or data.get("leader",0)>=data.team.size():
@@ -35,6 +35,8 @@ func readable(data:Dictionary) -> bool:
 		if not u is Dictionary or not u.has_all(["kind","lv","iv","hidden","boost","bless","worn","move"]):
 			return false
 		if u.kind not in range(Journey.KINDS.size()) or not u.lv is int or not u.get("xp",0) is int:
+			return false
+		if u.has("luck") and (not u.luck is int or u.luck<0 or u.luck>Journey.MAX_LUCK):
 			return false
 		if not u.iv is Array or u.iv.size()!=5 or not u.worn is Array or u.worn.size()!=4:
 			return false

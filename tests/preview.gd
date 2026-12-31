@@ -41,9 +41,19 @@ func run():
 	await shot("moves")
 	await shot("dex")
 	await shot("help")
-	await shot("stars")
+	var before=b.export_data()
+	b.coins=550
+	game.action("lottery")
+	await shot("lottery")
+	game.action("draw_one")
+	game.clock+=1
+	await shot("lottery","draw_one")
+	game.action("draw_ten")
+	game.clock+=1
+	await shot("lottery","draw_ten")
+	b.restore(before)
 	b.rng.seed=143
-	b.team[0]=b.individual(3)
+	b.team[0].luck=10
 	b.begin()
 	await shot("play","road")
 	b.spawn()

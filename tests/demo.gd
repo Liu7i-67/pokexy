@@ -21,6 +21,7 @@ func start():
 	b=scene.b
 	b.rng.seed=1440
 	b.team[0]=b.individual(3)
+	b.team[0].luck=10
 	b.marks[0]=b.individual(0)
 	b.begin()
 
@@ -82,13 +83,18 @@ func _process(_delta):
 		if phase==0:
 			match rest:
 				49:scene.action("world")
-				83:scene.action("forge")
+				83:
+					# Supply missing materials for the crafting demonstration.
+					for slot in 3:
+						if b.materials(0)[slot]<0:
+							b.give_item(slot)
+					scene.action("forge")
 				88:scene.action("region0")
 				139:scene.action("make")
 				166:scene.action("wear"+str(b.gear.size()-1))
 				218:scene.action("back")
-				225:scene.action("stars")
-				243:scene.action("claim0")
+				225:scene.action("lottery")
+				243:scene.action("draw_one")
 				273:scene.action("back")
 				279:scene.action("team")
 				291:scene.action("unit1")
@@ -104,7 +110,7 @@ func _process(_delta):
 					b.adopt(b.individual(6))
 					b.leader=2
 					b.assist=1
-					b.team[b.leader].lv=11
+					b.team[b.leader].lv=26
 					b.stage=5
 					b.unlocked=5
 					scene.action("isle5")

@@ -10,8 +10,8 @@ const HAIR=Color("836052")
 const PLATE=Color("382a40")
 const DARK=Color("171324")
 const COPPER=Color("ce995b")
-const SECTION=["灵兽志","契约台","行囊","炼宝炉","藏器录","星赏"]
-const ENTRY=["dex","seal","gear","forge","index","stars"]
+const SECTION=["灵兽志","契约台","行囊","炼宝炉","藏器录","抽奖机"]
+const ENTRY=["dex","seal","gear","forge","index","lottery"]
 const SYMBOL=["book","seal","pouch","jar","armory","reward"]
 var who=0
 var kind=3
@@ -25,6 +25,9 @@ var notice=""
 var confirm_mark=false
 var discard_index=-1
 var preview_until=-1.0
+var prizes=[]
+var spin_until=0.0
+var show_pool=true
 var x0:float:
 	get: return W*.5-720
 var cx:float:
@@ -55,8 +58,11 @@ func start_journey(number:int,fresh:bool):
 		if entry.legacy and not saves.backup_legacy(number):
 			tell("无法备份旧版存档，请检查可用空间")
 			return
-		battle.restore(entry.data)
 		muted=entry.quiet
+		# Persist newly assigned luck immediately, even before the first action.
+		if battle.restore(entry.data) and not saves.write_slot(number,battle,muted):
+			tell("无法保存旧档的幸运值，请检查可用空间")
+			return
 	activate(battle,number,muted)
 	result_delay=0
 	title_menu.slots.clear()
@@ -171,9 +177,12 @@ func beast(k,x,y,h):
 	var size_px=textures[key].get_size()
 	pic(key,pos(x,y),size_px*(h/size_px.y))
 
-func star_row(x,y,total):
-	for i in 3:
-		art("star",x+35*(i-1),y,36,Color.WHITE if i<total else Color("755e51"))
+func recommended(index):
+	var levels=b.RECOMMENDED[index]
+	return "推荐 Lv.%d-%d"%[levels.x,levels.y]
+
+func drop_bonus():
+	return "掉率 +%s%%"%String.num((b.drop_multiplier()-1)*100,1)
 
 func heading(title,desc=""):
 	draw_rect(Rect2(0,-offset_y,W,H),Color("09142695"))
@@ -214,7 +223,7 @@ func draw_screen():
 		"discard":
 			var u=b.marks[discard_index]
 			confirm_dialog("丢弃 "+b.form(u)+b.NAMES[u.kind]+" 印记？","Lv.%d    "%u.lv+b.talent(u)+"    ·    无法撤销","discard_yes","丢弃")
-		"stars": awards()
+		"lottery": lottery()
 		"help": help()
 		"pause","guide","win","loss": result()
 
@@ -252,7 +261,7 @@ func draw_island(i):
 		var x=side*71
 		draw_colored_polygon(PackedVector2Array([Vector2(x,-20),Vector2(x+5,-13),Vector2(x,-6),Vector2(x-5,-13)]),trim)
 	label(b.CHAPTERS[i],Vector2(0,-13),28,PAPER,0)
-	label("推荐 Lv.%d"%b.RECOMMENDED[i],Vector2(0,17),21,GOLD if lit else Color("afe4e9"),0)
+	label(recommended(i),Vector2(0,17),21,GOLD if lit else Color("afe4e9"),0)
 	transform()
 
 func map_controls(right):
@@ -290,9 +299,8 @@ func world():
 	pic("plaque",pos(720,48),Vector2(495,95))
 	txt("灵 兽 行 记",720,48,38,GOLD)
 	box(Rect2(right-432,27,334,73),LACQUER,COPPER,3,32)
-	pic("star",Vector2(right-391,64),Vector2.ONE*48)
-	label("%d/%d"%[b.star_sum(),b.CHAPTERS.size()*3],Vector2(right-315,64),26,PAPER,0)
-	pic("coin",Vector2(right-226,64),Vector2.ONE*48)
+	label(drop_bonus(),Vector2(right-343,64),22,AQUA,0)
+	pic("coin",Vector2(right-235,64),Vector2.ONE*48)
 	label(str(b.coins),Vector2(right-151,64),27,GOLD,0)
 	pic("help",Vector2(right-43,63),Vector2.ONE*91)
 	buttons.help=Rect2(right-87,15,90,93)
@@ -310,8 +318,6 @@ func world():
 			badge=b.marks.size()
 		if i==6:
 			badge=b.pills
-		if i==5:
-			badge=floori(b.star_sum()/3.0)-b.claims.size()
 		if badge>0:
 			disk(at+Vector2(34,-32),20,Color("cc3322"),GOLD,2)
 			label(str(badge),at+Vector2(34,-32),22,Color.WHITE,0)
@@ -331,7 +337,7 @@ func world():
 		buttons.gift=Rect2(gift-Vector2(82,42),Vector2(164,84))
 
 func stage_info():
-	heading(b.CHAPTERS[b.stage],"第 %d 关     ·     推荐 Lv.%d"%[b.stage+1,b.RECOMMENDED[b.stage]])
+	heading(b.CHAPTERS[b.stage],"第 %d 关     ·     "%(b.stage+1)+recommended(b.stage))
 	var boss=b.WAVES[b.stage][2][0]
 	box(area(128,182,565,365),DARK,COPPER,3,16)
 	pic(b.SCENES[b.stage],pos(410,364),Vector2(554,351))
@@ -339,7 +345,8 @@ func stage_info():
 	beast(boss,408,338+sin(clock*3)*5,250)
 	label("首领   "+b.NAMES[boss]+"  ·  "+b.ELEMENT[boss],pos(410,504),34,GOLD,6)
 	txt(b.HINT[b.stage],410,585,26)
-	star_row(410,640,b.stars[b.stage])
+	var passed=b.completed(b.stage)
+	txt("已通关" if passed else "尚未通关",410,631,22,AQUA if passed else MUTED)
 	txt("此地出没",1024,209,31,GOLD)
 	var kinds=[]
 	for group in b.WAVES[b.stage]:
@@ -355,17 +362,14 @@ func stage_info():
 	for i in 6:
 		var icon="gear"+str(b.stage*4+i) if i<3 else ["token2","stone"+str(b.STONE[boss]-12),"pill"][i-3]
 		art(icon,790+94*i,444,75)
-	for i in 3:
-		var x=795+i*175
-		art(["flag","hp","time"][i],x,532,51)
-		txt(["通关","60%","45s"][i],x+72,532,24)
+	txt("队伍幸运加成    ·    "+drop_bonus(),1024,523,25,AQUA)
 	var mult=b.factor(b.spell()[1],b.ELEMENT[boss])
 	art("move"+str(b.primary().move),900,596,58)
 	art("forward",972,596,45)
 	portrait_at(boss,pos(1042,596),58)
 	txt("×"+str(mult),1135,596,27,AQUA if mult>1 else GOLD)
-	use_button("team","调整阵容",211,669,320,69)
-	use_button("hard","试炼  ·  双倍灵币" if b.stars[b.stage] else "通关解锁试炼",726,654,286,80,false,b.stars[b.stage]>0,24)
+	use_button("team","调整阵容",250,669,320,69)
+	use_button("hard","试炼  ·  双倍灵币" if passed else "通关解锁试炼",726,654,286,80,false,passed,24)
 	use_button("start","开启挑战",1036,654,255,80,true)
 
 func boons():
@@ -400,11 +404,11 @@ func values(u,x,y):
 		txt(a[i],xx,y+83,29,GOLD)
 
 func seal():
-	heading("契约台","野外印记掉率 10%")
+	heading("契约台","当前印记掉率 %s%%"%String.num(b.drop_rate(b.MARK_RATE)*100,2))
 	if b.marks.is_empty():
 		art("seal",720,331,176)
 		txt("暂无印记",720,488,35,GOLD)
-		txt("关卡首胜另赠首领印记，击败灵兽还可获得五阶令牌。",720,549,25)
+		txt("击败灵兽有机会获得印记和契约令，记得走近拾取。",720,549,25)
 		use_button("world","回山海图",570,620,300,78,true)
 		return
 	pick=clampi(pick,0,b.marks.size()-1)
@@ -500,7 +504,10 @@ func dex():
 		transform()
 
 func roster():
-	heading("御兽","主控与助战共享击败经验")
+	var pair="主控幸运 %d"%b.primary().luck
+	if b.assist>=0:
+		pair+="   助战 %d"%b.team[b.assist].luck
+	heading("御兽",pair+"    ·    "+drop_bonus())
 	for j in 5:
 		var idx=page*5+j
 		if idx>=b.team.size():
@@ -528,6 +535,7 @@ func roster():
 	use_button("lead","当前主控" if who==b.leader else "设为主控",814,333,219,62,who!=b.leader,who!=b.leader,24)
 	use_button("assist","正在助战" if who==b.assist else "设为助战",1048,333,216,62,false,who!=b.leader and who!=b.assist,24)
 	line(550,412,753)
+	txt("幸运 %d/%d"%[u.luck,b.MAX_LUCK],633,445,22,AQUA)
 	txt("种族 / 个体",633,484,21,MUTED)
 	txt("能力",633,528,23,GOLD)
 	values(u,755,445)
@@ -683,7 +691,7 @@ func equipment():
 			txt(b.item_name(id),738,y+33,27,GOLD)
 			txt(b.STAT[b.GEAR_STAT[i]]+" +%d ~ %d"%b.span(id),979,y+33,24)
 			art("check" if b.catalog.has(id) else "lock",1211,y+40,53)
-			txt(b.CHAPTERS[region]+"掉落，首胜必得" if i<3 else "同套三件合成    ·    "+b.TRAITS[region],915,y+74,22)
+			txt(b.CHAPTERS[region]+"掉落" if i<3 else "同套三件合成    ·    "+b.TRAITS[region],915,y+74,22)
 	else:
 		var mats=b.materials(region)
 		txt(b.SETS[region]+"套装   ·   同关三件合一",897,293,31,GOLD)
@@ -695,21 +703,82 @@ func equipment():
 		txt("消耗各类最低值闲置装备    ·    "+b.TRAITS[region],896,584,23)
 		use_button("make","合成  "+b.item_name(region*4+3),668,632,470,82,true,not mats.has(-1))
 
-func awards():
-	heading("星赏","累计 %d 星    ·    每三颗星可领一枚天令"%b.star_sum())
-	for i in 6:
-		var x=124+i%3*406
-		var y=186+floori(i/3.0)*277
-		var got=b.claims.has(i)
-		var active=b.star_sum()>=(i+1)*3 and not got
-		band(x,y,382,246,active)
-		art("star",x+99,y+62,70)
-		txt("%d 星"%(3*(i+1)),x+212,y+60,33,GOLD)
-		art("token4",x+92,y+125,55)
-		txt("×1",x+141,y+125,24)
-		art("coin",x+214,y+125,50)
-		txt("×"+str(60*(i+1)),x+288,y+125,24)
-		use_button("claim"+str(i),"已领取" if got else ("领取" if active else "未达成"),x+72,y+160,239,64,true,active)
+func draw_machine(spinning):
+	var center=pos(376,362)
+	var rim=Color("642334")
+	var red=Color("ae3432")
+	var spin=clampf((spin_until-clock)/.75,0,1)
+	disk(center,178,rim,GOLD,5)
+	disk(center,164,Color("154353"),COPPER,5)
+	disk(center,155,Color("256377"),AQUA,2)
+	var colors=[Color("bc4955"),Color("7072cd"),Color("1da791"),Color("cf7637")]
+	var seats=[Vector2(-49,-80),Vector2(49,-80),Vector2(-99,1),Vector2(0,0),
+		Vector2(99,1),Vector2(-49,82),Vector2(49,82)]
+	for i in seats.size():
+		var at=center+seats[i].rotated(TAU*spin*spin)
+		at.y+=sin(clock*2+i*3)*3
+		disk(at+Vector2(0,4),42,DARK)
+		disk(at,39,colors[i%4],GOLD,3)
+		art(b.PRIZES[i%b.PRIZES.size()].icon,at.x-x0,at.y,61)
+		disk(at+Vector2(-20,-21),6,Color("ffffffad"))
+	draw_arc(center,143,3.57,4.25,24,Color("ffffff91"),9,true)
+	box(area(276,181,200,37),red,GOLD,4,18)
+	art("el火",376,192,66)
+	box(area(201,473,350,211),rim,GOLD,4,35)
+	box(area(214,487,324,182),red,COPPER,3,28)
+	box(area(182,462,388,31),rim,GOLD,4,15)
+	box(area(178,658,396,39),rim,GOLD,4,17)
+	for i in 11:
+		disk(pos(211+i*33,477),6,GOLD if not spinning or (i+int(clock*16))%2 else COPPER)
+	art("coin",288,553,66)
+	txt(str(b.DRAW_COST)+" 灵币",288,612,24,GOLD)
+	transform(pos(452,575),TAU*spin)
+	disk(Vector2.ZERO,64,rim,GOLD,4)
+	disk(Vector2.ZERO,51,Color("26445a"),COPPER,3)
+	box(Rect2(-20,-56,40,112),Color("f89e42"),GOLD,4,18)
+	disk(Vector2.ZERO,14,rim,GOLD,3)
+	transform()
+
+func lottery():
+	heading("抽奖机","每抽 %d 灵币   ·   奖品直接放入行囊"%b.DRAW_COST)
+	var spinning=clock<spin_until
+	draw_machine(spinning)
+	txt("奖品与概率" if show_pool else ("抽取中…" if spinning else "本次获得"),930,209,31,GOLD)
+	if not prizes.is_empty() and not spinning:
+		use_button("pool","查看结果" if show_pool else "查看概率",1115,175,176,63,false,true,23)
+	if show_pool:
+		for i in b.PRIZES.size():
+			var prize=b.PRIZES[i]
+			var x=617+346*(i%2)
+			var y=260+94*floori(i/2.0)
+			band(x,y,331,82)
+			art(prize.icon if prize.type!="gear" else "gear"+str(b.unlocked*4),x+47,y+41,68)
+			txt(prize.name,x+151,y+41,24)
+			txt("%d%%"%prize.weight,x+278,y+41,25,GOLD)
+		txt("装备来自"+b.CHAPTERS[b.unlocked]+"   ·   幸运值不影响抽奖",956,577,23,AQUA)
+	elif spinning:
+		for i in 3:
+			art("coin",874+i*82,401+sin(clock*15-i)*21,63)
+	elif prizes.size()==1:
+		var drop=prizes[0]
+		art("aureole",956,371,218)
+		art(loot_icon(drop),956,371,147)
+		txt(b.loot_name(drop),956,523,34,GOLD)
+		txt("已放入行囊",956,573,24,AQUA)
+	else:
+		for i in prizes.size():
+			var x=617+346*(i%2)
+			var y=252+70*floori(i/2.0)
+			band(x,y,331,64)
+			art(loot_icon(prizes[i]),x+50,y+32,58)
+			txt(b.loot_name(prizes[i]),x+190,y+32,25)
+	for i in 2:
+		var price=b.DRAW_COST*(1 if i==0 else 10)
+		var can=b.coins>=price
+		var words=("单抽" if i==0 else "十连抽")+"   %d 灵币"%price
+		use_button("draw_one" if i==0 else "draw_ten",words,618+346*i,633,330,87,i==0,can and not spinning,25)
+	if b.coins<b.DRAW_COST:
+		txt("还差 %d 灵币可单抽"%(b.DRAW_COST-b.coins),376,730,22,GOLD)
 
 func help():
 	heading("行记","六岛寻灵   ·   结契后，所有灵兽都可主控或助战")
@@ -742,7 +811,7 @@ func reward_icon(tag):
 	if tag=="雷晶":
 		return "essence"
 	if tag.ends_with("印记"):
-		return portrait(b.WAVES[b.stage][2][0] if tag=="首胜首领印记" else b.NAMES.find(tag.trim_suffix("印记")))
+		return portrait(b.NAMES.find(tag.trim_suffix("印记")))
 	if tag.ends_with("令"):
 		return "token"+str(b.TOKENS.find(tag.right(2).left(1)))
 	for i in 8:
@@ -790,10 +859,7 @@ func result():
 		txt("%d 连击"%b.best,922,210,28,GOLD)
 		art("coin",1081,210,53)
 		txt("+%d"%b.gain,1171,210,28,GOLD)
-		if won:
-			star_row(912,279,b.earned)
-		else:
-			txt("已保留拾取的物品",912,278,24,AQUA)
+		txt("本次收获" if won else "已保留拾取的物品",912,278,24,AQUA)
 		var tags=b.haul.keys()
 		for j in 8:
 			var idx=j+page*8
@@ -851,7 +917,7 @@ func toggle_pause():
 		"moves":
 			go("team")
 			page=floori(who/5.0)
-		"team","gear","supply","forge","index","seal","dex","stars","stage","help":
+		"team","gear","supply","forge","index","seal","dex","lottery","stage","help":
 			go("world")
 		"win","loss":
 			go("world")
@@ -920,7 +986,8 @@ func action(key):
 		"start","retry":
 			enter(key=="retry" and b.trial)
 		"hard":
-			go("boon")
+			if b.completed(b.stage):
+				go("boon")
 		"back": toggle_pause()
 		"gift":
 			pick=0
@@ -933,7 +1000,25 @@ func action(key):
 			go("world")
 		"show": preview_until=clock+1.22
 		"audio": quiet=not quiet
-		"dex","gear","supply","team","moves","index","forge","seal","stars","help":
+		"lottery":
+			prizes.clear()
+			show_pool=true
+			spin_until=0
+			go("lottery")
+		"draw_one","draw_ten":
+			if mode!="lottery" or clock<spin_until:
+				return
+			var results=b.draw_prizes(1 if key=="draw_one" else 10)
+			if results.is_empty():
+				tell("灵币不足")
+				return
+			prizes=results
+			show_pool=false
+			spin_until=clock+.75
+			sound("coin")
+		"pool":
+			show_pool=not show_pool
+		"dex","gear","supply","team","moves","index","forge","seal","help":
 			if mode in ["world","stage"]:
 				who=b.leader
 				region=b.stage
@@ -1030,9 +1115,5 @@ func action(key):
 				"skill":
 					if b.set_move(who,num):
 						tell("当前招式   "+b.MOVES[num][0])
-				"claim":
-					b.claim(num)
-					sound("coin")
-					tell("已领取天令与灵币")
 	buttons.clear()
 	save_game()

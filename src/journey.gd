@@ -1,7 +1,7 @@
 extends RefCounted
 ## Expedition state. A mark holds the exact individual seen during combat.
 const CHAPTERS = ["枫溪古道","暮云山门","月下灵台","听泉竹海","白霜镜湖","九霄雷殿"]
-const RECOMMENDED = [1,3,5,7,9,11]
+const RECOMMENDED = [Vector2i(1,5),Vector2i(6,10),Vector2i(11,15),Vector2i(16,20),Vector2i(21,25),Vector2i(26,30)]
 const SCENES = ["valley","gate","moon","spring","snow","summit"]
 const NAMES = ["青芽兽","夜翼蝠","玄岩王","焰灵","壶泉鲤","金钟龟","衔风鹤","霜月兔","花冠灵","震霄蝠"]
 const KINDS = ["bud","dusk","warden","ember","koi","bell","crane","frost","bloom","volt"]
@@ -51,9 +51,20 @@ const MOVES = [
 	["水镜","水",43,"guard"],["金针","金",62,"bolt"],["风刃","风",46,"fan"],["寒潮","冰",53,"slow"]]
 const EFFECT = {"heal":"回复生命","chain":"连锁伤害","guard":"短暂无敌","bolt":"穿透重击","fan":"三向齐射","slow":"减速敌群"}
 const STONE = [12,13,14,15,16,17,18,19,12,13]
-const MAX_LEVEL = 20
+const MAX_LEVEL = 99
+const MAX_LUCK = 20
+const MARK_RATE = 0.10
+const DRAW_COST = 50
+# The menu and the roll share weights out of 100.
+const PRIZES = [
+	{"type":"pill","name":"经验丹","icon":"pill","weight":32},
+	{"type":"stone","name":"随机技能石","icon":"stone0","weight":24},
+	{"type":"gear","name":"随机装备","icon":"gear0","weight":20},
+	{"type":"token","name":"玄令","icon":"token2","weight":14,"rank":2},
+	{"type":"token","name":"地令","icon":"token3","weight":8,"rank":3},
+	{"type":"token","name":"天令","icon":"token4","weight":2,"rank":4}]
 const PILL_XP = 90
-const SAVE_KEYS = ["pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","stars","coins","stage","unlocked","cleared","essence","claims","wins"]
+const SAVE_KEYS = ["pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","coins","stage","unlocked","cleared","essence","wins"]
 var rng = RandomNumberGenerator.new()
 var coins := 0
 var pills := 0
@@ -69,9 +80,7 @@ var catalog := []
 var seen := []
 var leader := 0
 var assist := -1
-var stars := []
 var essence := 0
-var claims := []
 var wins := 0
 var haul := {}
 var level:int:
@@ -89,8 +98,6 @@ func basic_style(k):
 	return "远程普攻" if k in RANGED_BASIC else "近战普攻"
 
 func _init():
-	stars.resize(CHAPTERS.size())
-	stars.fill(0)
 	rng.randomize()
 	adopt(individual(3))
 	# A separate welcome gift keeps the first contract tutorial independent of wild rolls.
@@ -111,6 +118,9 @@ func individual(kind:int) -> Dictionary:
 		"bless":rng.randi_range(0,4) if holy else -1,"move":kind,"learned":[],"worn":[-1,-1,-1,-1]}
 
 func adopt(unit):
+	# Wild individuals and unclaimed marks have no luck roll until acquired.
+	if not unit.has("luck"):
+		unit.luck=rng.randi_range(0,MAX_LUCK)
 	team.append(unit)
 	if not seen.has(unit.kind):
 		seen.append(unit.kind)
@@ -123,7 +133,8 @@ func export_data() -> Dictionary:
 		data[key]=get(key)
 	return data.duplicate(true)
 
-func restore(data:Dictionary):
+func restore(data:Dictionary) -> bool:
+	var migrated=not data.has("team") or data.has("stars") or data.has("claims")
 	pills=0
 	if data.has("team") and not data.team.is_empty():
 		for key in SAVE_KEYS:
@@ -139,17 +150,18 @@ func restore(data:Dictionary):
 				adopt(individual(i))
 				if data.get("partner",-1)==i:
 					assist=team.size()-1
-		for i in unlocked:
-			stars[i]=1
 		if data.get("cleared",false):
 			unlocked=3
-			stars[2]=1
 
-	while stars.size()<CHAPTERS.size():
-		stars.append(0)
+	for u in team:
+		if not u.has("luck"):
+			u.luck=rng.randi_range(0,MAX_LUCK)
+			migrated=true
 	# Both the roster and unclaimed marks from earlier saves lack XP.
 	for u in team+marks:
+		u.lv=clampi(u.lv,1,MAX_LEVEL)
 		u.xp=clampi(u.get("xp",0),0,xp_needed(u)-1) if u.lv<MAX_LEVEL else 0
+	return migrated
 
 func form(unit):
 	return ("圣" if unit.bless>=0 else "")+("巨灵" if unit.size>0 else ("玲珑" if unit.size<0 else ""))
@@ -344,24 +356,36 @@ func forge(region):
 func record(tag,count=1):
 	haul[tag]=haul.get(tag,0)+count
 
+func drop_multiplier() -> float:
+	var luck=float(team[leader].luck)
+	if assist>=0 and assist!=leader:
+		luck=(luck+team[assist].luck)*0.5
+	return 1.0+luck/MAX_LUCK
+
+func drop_rate(base:float) -> float:
+	return minf(1.0,base*drop_multiplier())
+
 # Rolls belong to the defeated individual. Nothing enters the save until collected.
 func drops(u,boss):
 	var items=[]
 	if boss:
 		items.append({"type":"pill"})
 	var k=u.kind
-	if rng.randf()<.1:
+	if rng.randf()<drop_rate(MARK_RATE):
 		items.append({"type":"mark","unit":u.duplicate(true)})
+	# The five token tiers are mutually exclusive. Scale every cumulative
+	# threshold by the same factor to preserve their relative weights.
 	var roll=rng.randf()
 	for i in 5:
-		if roll<[.002,.012,.047,.13,.34][i]:
+		if roll<drop_rate([.002,.012,.047,.13,.34][i]):
 			items.append({"type":"token","rank":4-i})
 			break
-	if rng.randf()<(.60 if boss else .14):
+	var stone_rate=drop_rate(.60 if boss else .14)
+	if stone_rate>=1.0 or rng.randf()<stone_rate:
 		items.append({"type":"stone","move":STONE[k]})
-	if boss or rng.randf()<.09:
+	if boss or rng.randf()<drop_rate(.09):
 		items.append({"type":"gear","item":roll_item(stage*4+rng.randi_range(0,2))})
-	if boss and stage>=1 and rng.randf()<.35:
+	if boss and stage>=1 and rng.randf()<drop_rate(.35):
 		items.append({"type":"essence"})
 	return items
 
@@ -375,7 +399,7 @@ func loot_name(drop):
 		"essence": return "雷晶"
 		_: return "灵币"
 
-func collect(drop):
+func collect(drop,track_haul=true):
 	match drop.type:
 		"coin":
 			coins+=drop.count
@@ -387,36 +411,37 @@ func collect(drop):
 		"gear": store_item(drop.item)
 		"essence": essence+=1
 		_: return
-	record(loot_name(drop))
+	if track_haul:
+		record(loot_name(drop))
 
-func complete(health_ratio,seconds):
-	var first=stars[stage]==0
-	var earned=1+int(health_ratio>=.60)+int(seconds<=45)
-	stars[stage]=maxi(stars[stage],earned)
+func completed(index:int) -> bool:
+	return index<unlocked or (index==CHAPTERS.size()-1 and cleared)
+
+func complete():
 	unlocked=maxi(unlocked,mini(stage+1,CHAPTERS.size()-1))
 	wins+=1
 	cleared=cleared or stage==CHAPTERS.size()-1
-	if first:
-		var boss=WAVES[stage][2][0]
-		marks.append(individual(boss))
-		record("首胜首领印记")
-		tokens[2]+=1
-		record("玄令")
-		if stage==1:
-			essence+=1
-			record("雷晶")
-		for slot in 3:
-			var id=stage*4+slot
-			give_item(id)
-			record(item_name(id))
-	return earned
 
-func star_sum():
-	return stars.reduce(func(a,x):return a+x,0)
+func roll_prize() -> Dictionary:
+	var roll=rng.randi_range(1,100)
+	for prize in PRIZES:
+		roll-=prize.weight
+		if roll>0:
+			continue
+		match prize.type:
+			"pill": return {"type":"pill"}
+			"stone": return {"type":"stone","move":12+rng.randi_range(0,stones.size()-1)}
+			"gear": return {"type":"gear","item":roll_item(unlocked*4+rng.randi_range(0,2))}
+			"token": return {"type":"token","rank":prize.rank}
+	return {}
 
-func claim(index):
-	if claims.has(index) or index<0 or index>=CHAPTERS.size() or star_sum()<3*(index+1):
-		return
-	claims.append(index)
-	coins+=60*(index+1)
-	tokens[4]+=1
+func draw_prizes(count:int) -> Array:
+	if count not in [1,10] or coins<DRAW_COST*count:
+		return []
+	coins-=DRAW_COST*count
+	var results=[]
+	for i in count:
+		var drop=roll_prize()
+		collect(drop,false)
+		results.append(drop)
+	return results

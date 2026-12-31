@@ -48,7 +48,6 @@ const FRENZY_TIME = 5.0
 var attributes=[]
 var max_mp=100
 var best=0
-var earned=0
 var slow=0.0
 var trial=false
 var blessing=-1
@@ -113,7 +112,6 @@ func begin():
 	mp=max_mp
 	haul.clear()
 	best=0
-	earned=0
 	slow=0
 	pulse=0
 	wave = 0
@@ -192,7 +190,7 @@ func spawn():
 		var kind=types[j]
 		var u=individual(kind)
 		var boss=wave==2 and j==0
-		u.lv=1+stage+(2 if boss else 0)
+		u.lv=RECOMMENDED[stage].y if boss else RECOMMENDED[stage].x+wave
 		var flying=kind in [1,6,9]
 		var x=width*(.50+.35*j/maxi(1,types.size()-1)) if not boss else width*(.55 if types.size()>1 else .74)
 		var a=stats(u)
@@ -481,7 +479,7 @@ func clear_arena():
 		wave+=1
 	else:
 		phase=Phase.LOOT
-		earned=complete(float(hp)/max_hp,now)
+		complete()
 		if trial:
 			tokens[2]+=1
 			record("试炼玄令")

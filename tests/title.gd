@@ -79,6 +79,28 @@ func run():
 		game.action("save"+str(n))
 		check(game.b.coins==100*n and game.b.level==n,"independent slot "+str(n))
 		game.toggle_pause()
+	var previous=ConfigFile.new()
+	var data=saves.read_slot(6).data
+	data.team[0].erase("luck")
+	data.stars=[3,2,1,1,2,0]
+	data.claims=[0,1,2]
+	previous.set_value("game","journey",data)
+	previous.save(saves.path(6))
+	game.action("continue")
+	game.action("save6")
+	var migrated=saves.read_slot(6).data
+	check(migrated.team[0].luck==game.b.primary().luck and not migrated.has("stars") and not migrated.has("claims"),"immediate luck migration")
+	check(game.b.completed(4) and not game.b.completed(5) and game.b.coins==600,"progress retained")
+	game.action("lottery")
+	game.action("draw_ten")
+	game.action("draw_one")
+	check(game.prizes.size()==10 and game.b.coins==100 and saves.read_slot(6).data==game.b.export_data(),"draw saved and repeated tap ignored")
+	game.toggle_pause()
+	game.toggle_pause()
+	game.action("continue")
+	game.action("save6")
+	check(game.b.primary().luck==migrated.team[0].luck and game.b.coins==100 and saves.read_slot(5).data.coins==500,"luck persists, lottery isolated")
+	game.toggle_pause()
 	var old=ConfigFile.new()
 	old.set_value("game","level",4)
 	old.set_value("game","coins",87)

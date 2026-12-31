@@ -101,6 +101,11 @@ func run():
 	scene.action("retry")
 	check(b.energy==0 and b.wave==0,"retry")
 	scene.action("world")
+	scene.action("isle0")
+	scene.action("hard")
+	check(scene.mode=="stage","trial locked before completion")
+	scene.action("back")
+	b.complete()
 	for i in 3:
 		scene.action("isle0")
 		scene.action("hard")
@@ -130,7 +135,8 @@ func run():
 		var player = Battle.new()
 		player.width = width
 		player.rng.seed=width
-		player.team[0]=player.individual(3)
+		player.team.clear()
+		player.adopt(player.individual(3))
 		player.adopt(player.individual(0))
 		for map in 6:
 			player.stage = map
@@ -159,7 +165,7 @@ func run():
 				player.tick(dt,axis,true)
 			print("width ",width," map ",map+1," time ",snappedf(player.now,.1)," hp ",player.hp," coins ",player.coins," wave ",player.wave+1)
 			check(player.ended and player.hp>0 and player.wave==2,"full stage "+str(map))
-			check(player.stars[map]>0,"star rank")
+			check(player.completed(map),"completion unlocks trial")
 			for slot in 3:
 				var idx=player.materials(map)[slot]
 				if idx>=0:
@@ -171,6 +177,8 @@ func run():
 	combat()
 	ranged_attacks()
 	projectile_direction()
+	progression_and_luck()
+	lottery()
 	systems()
 	print("FAILED" if failed else "PASS")
 	quit(1 if failed else 0)
@@ -550,8 +558,84 @@ func projectile_direction():
 		b.tick(1.0/60,0,false)
 	check(secondary.hp<health,"first projectile impact triggers chain")
 
+func progression_and_luck():
+	var b=Battle.new()
+	check(b.MAX_LEVEL==99,"level cap")
+	b.add_xp(b.primary(),1000000)
+	check(b.level==99 and b.primary().xp==0,"overflow at 99")
+	for i in 6:
+		b.stage=i
+		check(b.RECOMMENDED[i]==Vector2i(i*5+1,i*5+5),"five-level bands")
+		b.begin()
+		for wave in 3:
+			b.wave=wave
+			b.spawn()
+			for f in b.foes:
+				check(f.unit.lv>=i*5+1 and f.unit.lv<=i*5+5,"enemy level within chapter")
+		check(not b.completed(i),"trial locked")
+		var expected=b.export_data()
+		expected.unlocked=mini(i+1,5)
+		expected.cleared=i==5
+		expected.wins=i+1
+		b.complete()
+		check(b.completed(i) and b.export_data()==expected and b.haul.is_empty(),"first clear grants no items")
+	check(not b.export_data().has("stars") and not b.export_data().has("claims"),"no star data")
+	check(not b.marks[0].has("luck"),"no luck before contract")
+	b.primary().luck=20
+	check(is_equal_approx(b.drop_rate(.05),.10),"solo luck")
+	b.contract(0,4)
+	var luck=b.team[1].luck
+	check(luck>=0 and luck<=20,"luck assigned at contract")
+	b.team[1].lv=4
+	check(b.evolve(1) and b.team[1].luck==luck,"evolution retains luck")
+	b.team[1].luck=0
+	check(is_equal_approx(b.drop_rate(.05),.075),"average luck")
+	b.team[1].luck=19
+	check(is_equal_approx(b.drop_rate(.05),.09875),"fractional mean")
+	b.team[1].luck=20
+	check(is_equal_approx(b.drop_rate(.05),.10) and b.drop_rate(.60)==1.0,"double rate capped at 100%")
+	b.adopt(b.individual(6))
+	b.team[2].luck=0
+	b.rng.seed=77
+	var counts={}
+	for i in 30000:
+		for drop in b.drops(b.primary(),false):
+			counts[drop.type]=counts.get(drop.type,0)+1
+	var rates={"mark":.20,"token":.68,"stone":.28,"gear":.18}
+	for key in rates:
+		check(absf(counts[key]/30000.0-rates[key])<.015,"max luck "+key)
+	b.assist=2
+	check(is_equal_approx(b.drop_rate(.05),.075),"new partner updates chance")
+
+func lottery():
+	var b=Battle.new()
+	b.rng.seed=7
+	b.coins=10*b.DRAW_COST-1
+	var before=b.export_data()
+	check(b.draw_prizes(10).is_empty() and b.draw_prizes(-1).is_empty() and b.export_data()==before,"reject invalid purchase")
+	b.unlocked=3
+	b.coins=1001*b.DRAW_COST
+	var loot=b.draw_prizes(1)
+	check(loot.size()==1 and b.coins==1000*b.DRAW_COST,"single draw")
+	for i in 100:
+		loot.append_array(b.draw_prizes(10))
+	check(loot.size()==1001 and b.coins==0 and b.haul.is_empty(),"ten draws and exact cost")
+	var total=b.pills+b.gear.size()
+	for count in b.stones:
+		total+=count
+	for rank in [2,3,4]:
+		total+=b.tokens[rank]-before.tokens[rank]
+		check(b.tokens[rank]>before.tokens[rank],"token prize")
+	for item in b.gear:
+		check(item.id in [12,13,14] and item.owner==-1,"equipment follows unlocked chapter")
+	check(total==loot.size() and b.pills>0 and not b.gear.is_empty(),"all prizes credited exactly once")
+	var restored=Battle.new()
+	restored.restore(b.export_data())
+	check(restored.export_data()==b.export_data(),"persist lottery rewards")
+
 func systems():
 	var b=Battle.new()
+	b.primary().luck=0
 	b.rng.seed=444
 	var huge=0
 	var small=0
@@ -617,17 +701,13 @@ func systems():
 		if i==1:
 			b.act("dash",1)
 			check(b.cooldown.dash<1.1,"shoes")
-	b.stars=[3,3,3,3,3,3]
-	b.claim(5)
-	b.claim(5)
-	check(b.claims.size()==1 and b.tokens[4]==1,"one claim")
 	var cfg=ConfigFile.new()
 	cfg.set_value("game","journey",b.export_data())
 	var fresh=ConfigFile.new()
 	check(fresh.parse(cfg.encode_to_text())==OK,"save parse")
 	var c=Battle.new()
 	c.restore(fresh.get_value("game","journey"))
-	check(c.team==b.team and c.gear==b.gear and c.claims==b.claims and c.tokens==b.tokens,"save round trip")
+	check(c.team==b.team and c.gear==b.gear and c.tokens==b.tokens,"save round trip")
 	c=Battle.new()
 	c.restore({"coins":83,"level":4,"collected":7,"partner":2,"stage":2,"unlocked":2,"cleared":true})
 	check(c.coins==83 and c.level==4 and c.partner==2 and c.unlocked==3 and c.seen.size()==4,"upgrade save")
