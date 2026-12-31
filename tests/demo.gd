@@ -4,9 +4,10 @@ var scene
 var b
 var frames=0
 var phase=0
+var bag_frames=0
 var rest=0
 var schedule={
-	45:"gift",103:"contract",157:"back",183:"isle0",233:"start"
+	38:"gift",71:"discard",105:"back",124:"contract",164:"back",186:"isle0",229:"start"
 }
 
 func _initialize():
@@ -24,6 +25,14 @@ func start():
 	b.begin()
 
 func play(dt):
+	if b.phase!=b.Phase.FIGHT:
+		var dir=1.0
+		if b.phase==b.Phase.LOOT and not b.ground.is_empty():
+			var gap=b.ground.back().x-b.scroll_x-b.hero.x
+			dir=signf(gap) if absf(gap)>24 else 0.0
+		scene.joystick.x=dir*44
+		b.tick(dt,dir,false)
+		return
 	var target=b.nearest()
 	var dx=target.x-b.hero.x if target!=null else 0
 	var axis=signf(dx) if absf(dx)>96 else 0.0
@@ -41,10 +50,29 @@ func play(dt):
 func _process(_delta):
 	if scene==null:
 		return false
+	# Movie capture may lose OS focus when another preview window opens.
+	if scene.mode=="pause":
+		scene.toggle_pause()
 	frames+=1
 	scene.clock+=1.0/30
 	if schedule.has(frames):
 		scene.action(schedule[frames])
+	if phase==1 and bag_frames<129 and b.now>=1.2 and not b.ended:
+		bag_frames+=1
+		match bag_frames:
+			1: scene.action("bag")
+			28:
+				for i in b.gear.size():
+					var item=b.gear[i]
+					if item.owner==-1:
+						scene.action("slot"+str(item.id%4))
+						break
+			51:
+				var options=scene.matching()
+				if not options.is_empty():
+					scene.action("wear"+str(options[0]))
+			83: scene.action("supply")
+			129: scene.action("back")
 	if scene.mode=="play":
 		for i in 2:
 			if not b.ended:
@@ -83,6 +111,7 @@ func _process(_delta):
 				595:
 					scene.enter()
 					b.wave=2
+					b.scroll_x=b.arena_start()
 					b.spawn()
 					b.ready=false
 					phase=1

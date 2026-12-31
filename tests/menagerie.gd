@@ -14,8 +14,8 @@ func screenshot(file):
 	game.queue_redraw()
 	await process_frame
 	await process_frame
-	await RenderingServer.frame_post_draw
 	if DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("res://build/"+file+".png")
 
 func run():
@@ -54,6 +54,7 @@ func run():
 		game.action("lead")
 		b.stage=k%3
 		game.enter()
+		b.spawn()
 		b.ready=false
 		b.hero.x=game.W*.29
 		game.until=0

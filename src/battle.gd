@@ -31,6 +31,11 @@ var shots: Array[Dictionary] = []
 var traps: Array[Dictionary] = []
 var trap_time := 0.0
 var effects: Array[Dictionary] = []
+enum Phase { ROAD, FIGHT, LOOT }
+var phase := Phase.ROAD
+var scroll_x := 0.0
+var ground: Array[Dictionary] = []
+var loot_time := 0.0
 var wave := 0
 var gain := 0
 var start_level := 1
@@ -111,6 +116,14 @@ func begin():
 	slow=0
 	pulse=0
 	wave = 0
+	phase=Phase.ROAD
+	scroll_x=0
+	loot_time=0
+	ground.clear()
+	foes.clear()
+	shots.clear()
+	traps.clear()
+	ready = true
 	gain = 0
 	ready = true
 	ended = false
@@ -133,9 +146,40 @@ func begin():
 	cooldown = REUSE.duplicate()
 	for key in cooldown:
 		cooldown[key] = 0.0
-	spawn()
+
+func update_equipment():
+	refresh_stats()
+	# Swapping gear cannot heal the player or generate mana.
+	hp=mini(max_hp,hp)
+	mp=minf(max_mp,mp)
+
+func arena_start():
+	return width*(.42+wave*1.22)
+
+func travel(dx):
+	var world_x=maxf(85,hero.x+scroll_x+dx)
+	var limit=arena_start()
+	if phase==Phase.ROAD and world_x>=limit+width*.36:
+		scroll_x=limit
+		hero.x=width*.36
+		spawn()
+		return
+	world_x=minf(world_x,limit+width-85)
+	var old=scroll_x
+	if dx>0 and world_x-scroll_x>width*.36:
+		scroll_x=minf(limit,minf(world_x-width*.36,scroll_x+dx*2.35))
+	elif dx<0 and world_x-scroll_x<width*.23:
+		scroll_x=maxf(0,world_x-width*.23)
+	hero.x=world_x-scroll_x
+	for fx in effects:
+		if fx.kind not in ["notice","pickup"]:
+			fx.p.x-=scroll_x-old
 
 func spawn():
+	phase=Phase.FIGHT
+	ready=false
+	grace=maxf(grace,1.15)
+	effect(Vector2(width/2,652),"notice",1.15,NAMES[WAVES[stage][wave][0]] if wave==2 else "第%d阵"%(wave+1))
 	if relic(2):
 		grace=maxf(grace,2.0)
 	foes.clear()
@@ -150,8 +194,6 @@ func spawn():
 		u.lv=1+stage+(2 if boss else 0)
 		var flying=kind in [1,6,9]
 		var x=width*(.50+.35*j/maxi(1,types.size()-1)) if not boss else width*(.55 if types.size()>1 else .74)
-		if not ready:
-			x=width-x if hero.x>width*.5 else x
 		var a=stats(u)
 		var life=roundi(a[0]*(5.0 if boss else (.68 if flying else 1.04))*(1+.39*stage)*(1.48 if trial else 1.0))
 		foes.append({"kind":kind,"x":x,"y":FLOOR_Y-(146 if flying else 0),"hp":life,"max":life,
@@ -200,7 +242,7 @@ func special(u,ally=false):
 
 func effect(pos: Vector2, kind: String, duration: float, data = "", angle = 0.0, tag = ""):
 	# Group simultaneous rewards and hits so a full-screen attack stays legible.
-	if kind in ["level","xp","notice","mark","damage"]:
+	if kind in ["level","xp","notice","damage"]:
 		for old in effects.duplicate():
 			if kind=="level" and old.kind=="xp":
 				effects.erase(old)
@@ -344,14 +386,79 @@ func strike(f: Dictionary, amount: int, strong: bool, elem=""):
 		var reward=(24 if f.boss else 6)+stage*2
 		if trial:
 			reward*=2
-		coins+=reward
-		gain+=reward
-		effect(pos,"loot",.84,str(reward))
-		var before=marks.size()
-		drops(f.unit,f.boss)
-		if marks.size()>before:
-			effect(Vector2.ZERO,"mark",1.3,NAMES[f.kind]+"印记 +1")
+		var contents=drops(f.unit,f.boss)
+		contents.push_front({"type":"coin","count":reward})
+		scatter(contents,pos)
+
+func scatter(items,pos):
+	var spacing=63.0
+	var span=(items.size()-1)*spacing
+	var left=clampf(pos.x-span*.5,86,width-86-span)
+	for i in items.size():
+		var drop=items[i]
+		var center=left+i*spacing
+		drop.x=scroll_x+center
+		drop.row=0
+		# Keep simultaneous defeats legible without moving loot far from the enemy.
+		while true:
+			var placed=false
+			for offset in [0,1,-1,2,-2]:
+				var x=center+spacing*offset
+				if x<86 or x>width-86:
+					continue
+				var occupied=false
+				for other in ground:
+					if other.row==drop.row and absf(other.x-scroll_x-x)<spacing-1:
+						occupied=true
+						break
+				if not occupied:
+					drop.x=scroll_x+x
+					placed=true
+					break
+			if placed:
+				break
+			drop.row+=1
+		drop.reached=false
+		drop.origin=pos+Vector2(scroll_x,0)
+		drop.age=0.0
+		ground.append(drop)
+
+func gather(dt):
+	var picked=false
+	for i in range(ground.size()-1,-1,-1):
+		var drop=ground[i]
+		drop.age+=dt
+		if absf(drop.x-scroll_x-hero.x)<=94 and hero.y>=FLOOR_Y-88:
+			drop.reached=true
+		if drop.age<.32 or not drop.reached:
+			continue
+		ground.remove_at(i)
+		collect(drop)
+		if drop.type=="coin":
+			gain+=drop.count
+		effect(Vector2(drop.x-scroll_x,FLOOR_Y-40-drop.row*63),"pickup",.72,drop)
+		picked=true
+	if picked:
 		cue.emit("coin")
+
+func clear_arena():
+	shots.clear()
+	traps.clear()
+	if wave<2:
+		phase=Phase.ROAD
+		wave+=1
+	else:
+		phase=Phase.LOOT
+		earned=complete(float(hp)/max_hp,now)
+		if trial:
+			tokens[2]+=1
+			record("试炼玄令")
+		effect(Vector2(width/2,650),"notice",1.2,"首领已击败")
+
+func finish_looting():
+	if phase==Phase.LOOT and not ended:
+		ended=true
+		settled.emit(true)
 
 func hurt(amount:int, elem="", attack=19):
 	if ended:
@@ -477,7 +584,8 @@ func tick(dt: float, axis: float, attacking: bool):
 		ready = false
 	if ready:
 		return
-	now += dt
+	if phase!=Phase.LOOT:
+		now += dt
 	shake = maxf(0,shake-38*dt)
 	grace = maxf(0,grace-dt)
 	dash = maxf(0,dash-dt)
@@ -497,6 +605,7 @@ func tick(dt: float, axis: float, attacking: bool):
 	for key in cooldown:
 		cooldown[key] = maxf(0,cooldown[key]-dt)
 	moving = axis != 0
+	var start_x=hero.x
 	if dash > 0:
 		hero.x += face*dt*1270
 		if effects.is_empty() or effects.back().kind!="ghost" or effects.back().ttl<0.14:
@@ -510,10 +619,21 @@ func tick(dt: float, axis: float, attacking: bool):
 		hero.y = FLOOR_Y
 		vy = 0
 		jumps = 0
-	hero.x = clampf(hero.x,85,width-85)
+	if phase==Phase.FIGHT:
+		hero.x=clampf(hero.x,85,width-85)
+	else:
+		var dx=hero.x-start_x
+		hero.x=start_x
+		travel(dx)
+	gather(dt)
+	if phase==Phase.LOOT:
+		loot_time+=dt
+		if ground.is_empty() and loot_time>.8 and not effects.any(func(fx): return fx.kind=="pickup"):
+			finish_looting()
+		return
 	if attacking:
 		act("claw",axis)
-	if trial or (stage>0 and (stage%3==2 or wave==2)):
+	if phase==Phase.FIGHT and (trial or (stage>0 and (stage%3==2 or wave==2))):
 		trap_time -= dt
 		if trap_time<=0:
 			trap_time = 4.3 if stage==1 else 3.4
@@ -546,16 +666,5 @@ func tick(dt: float, axis: float, attacking: bool):
 			foes.erase(f)
 		else:
 			update_foe(f,dt*.45 if slow>0 else dt)
-	if foes.is_empty() and not ended:
-		if wave < 2:
-			wave += 1
-			spawn()
-			grace = maxf(grace,1.15)
-			effect(Vector2(width/2,655),"notice",1.7,"首领降临   "+NAMES[foes[0].kind] if wave==2 else "第二波来袭")
-		else:
-			ended = true
-			earned=complete(float(hp)/max_hp,now)
-			if trial:
-				tokens[2]+=1
-				record("试炼玄令")
-			settled.emit(true)
+	if phase==Phase.FIGHT and foes.is_empty() and not ended:
+		clear_arena()

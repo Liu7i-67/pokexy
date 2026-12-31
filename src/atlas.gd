@@ -3,14 +3,14 @@ extends "res://src/game.gd"
 const PLACES=[Vector2(210,510),Vector2(418,281),Vector2(685,454),Vector2(876,244),Vector2(1085,497),Vector2(1260,243)]
 const AQUA=Color("83ead9")
 const MUTED=Color("accccf")
-const LACQUER=Color("103144fa")
-const HAIR=Color("54808a")
-const PLATE=Color("1d4456")
-const DARK=Color("0e2638")
+const LACQUER=Color("231c32fc")
+const HAIR=Color("836052")
+const PLATE=Color("382a40")
+const DARK=Color("171324")
 const COPPER=Color("ce995b")
 const SECTION=["灵兽志","契约台","行囊","炼宝炉","藏器录","星赏"]
 const ENTRY=["dex","seal","gear","forge","index","stars"]
-const SYMBOL=["book","seal","pouch","jar","sword","star"]
+const SYMBOL=["book","seal","pouch","jar","armory","reward"]
 var who=0
 var kind=3
 var page=0
@@ -21,6 +21,7 @@ var region=0
 var until=0.0
 var notice=""
 var confirm_mark=false
+var discard_index=-1
 var preview_until=-1.0
 var x0:float:
 	get: return W*.5-720
@@ -49,7 +50,7 @@ func line(x,y,w):
 	draw_line(pos(x,y),pos(x+w,y),HAIR,1.5,true)
 
 func band(x,y,w,h,on=false):
-	box(area(x,y,w,h),Color("25585e") if on else PLATE,GOLD if on else HAIR,3 if on else 1,17)
+	box(area(x,y,w,h),Color("733340") if on else PLATE,GOLD if on else HAIR,3 if on else 1,17)
 
 func use_button(key,words,x,y,w,h,bright=false,active=true,px=26):
 	menu_button(key,words,area(x,y,w,h),active,bright and active,px)
@@ -69,8 +70,9 @@ func star_row(x,y,total):
 func heading(title,desc=""):
 	draw_rect(Rect2(0,-offset_y,W,H),Color("09142695"))
 	box(area(75,35,1290,740),LACQUER,COPPER,4,33)
-	box(area(86,46,1268,718),Color.TRANSPARENT,Color("526975"),2,26)
-	txt(title,245,103,41,GOLD)
+	box(area(86,46,1268,718),Color.TRANSPARENT,Color("795038"),2,26)
+	pic("plaque",pos(259,101),Vector2(318,78))
+	txt(title,259,101,34,GOLD)
 	if desc!="":
 		txt(desc,695,102,24,MUTED)
 	art("coin",1081,103,45)
@@ -79,12 +81,14 @@ func heading(title,desc=""):
 	line(119,153,1200)
 
 func pager(n,y=682,x=130,w=385):
+	if n<=1:
+		return
 	use_button("prev","上页",x,y,120,60,false,page>0,23)
 	txt("%d / %d"%[page+1,maxi(1,n)],x+w*.5,y+30,23)
 	use_button("next","下页",x+w-120,y,120,60,false,page<n-1,23)
 
 func draw_screen():
-	if mode not in ["pause","guide","win","loss"]:
+	if mode not in ["pause","guide","win","loss","leave_prompt"] and bag_return=="":
 		pic("realm",pos(720,405),Vector2(maxf(2100,W),810))
 	match mode:
 		"world": world()
@@ -94,10 +98,22 @@ func draw_screen():
 		"dex": dex()
 		"team": roster()
 		"moves": moves()
-		"gear","index","forge": equipment()
+		"gear","supply","index","forge": equipment()
+		"leave_prompt": confirm_dialog("还有 %d 件物品未拾取"%b.ground.size(),"结算后无法返回拾取","settle","结算")
+		"discard":
+			var u=b.marks[discard_index]
+			confirm_dialog("丢弃 "+b.form(u)+b.NAMES[u.kind]+" 印记？","Lv.%d    "%u.lv+b.talent(u)+"    ·    无法撤销","discard_yes","丢弃")
 		"stars": awards()
 		"help": help()
 		"pause","guide","win","loss": result()
+
+func confirm_dialog(title,detail,key,accept):
+	draw_rect(Rect2(0,-offset_y,W,H),Color("0b0d1ad9"))
+	box(area(342,233,756,344),LACQUER,COPPER,4,24)
+	txt(title,720,312,34,GOLD)
+	txt(detail,720,389,24)
+	use_button("back","取消",423,453,265,77)
+	use_button(key,accept,752,453,265,77,true)
 
 func world():
 	# Dotted routes follow the six painted islands.
@@ -120,10 +136,7 @@ func world():
 			transform()
 			beast(b.primary().kind,x-66,y-42+sin(a)*4,108)
 		if not open:
-			disk(pos(x,y-28),25,Color("183145e8"),GOLD,2)
-			draw_arc(pos(x,y-30),9,PI,TAU,24,GOLD,4,true)
-			box(area(x-12,y-30,24,18),GOLD,Color.TRANSPARENT,0,4)
-			disk(pos(x,y-22),3,INK)
+			art("lock",x,y-31,68)
 		box(area(x-101,y+3,202,60),Color("0d263b98"),Color.TRANSPARENT,0,26)
 		box(area(x-101,y-2,202,55),Color("aa3825") if focus else (LACQUER if open else Color("23394aed")),GOLD if open else MUTED,3,24)
 		txt(str(i+1)+"  "+b.CHAPTERS[i],x,y+24,28,PAPER if open else MUTED)
@@ -149,17 +162,16 @@ func world():
 	label(str(b.star_sum())+"/18",Vector2(right-315,64),26,PAPER,0)
 	pic("coin",Vector2(right-226,64),Vector2.ONE*48)
 	label(str(b.coins),Vector2(right-151,64),27,GOLD,0)
-	disk(Vector2(right-43,63),37,LACQUER,GOLD,3)
-	label("?",Vector2(right-43,63),45,GOLD,0)
+	pic("help",Vector2(right-43,63),Vector2.ONE*91)
 	buttons.help=Rect2(right-87,15,90,93)
-	draw_rect(Rect2(0,663,W,H),Color("0a2134ef"))
-	draw_line(Vector2(0,664),Vector2(W,664),COPPER,4)
+	draw_rect(Rect2(0,664,W,H),Color("21152bef"))
+	draw_line(Vector2(0,664),Vector2(W,664),COPPER,5)
+	draw_line(Vector2(0,672),Vector2(W,672),Color("744035"),2)
 	var span=(W-2*inset-343)/7.0
 	for i in 7:
-		var at=Vector2(inset+span*(i+.55),711)
-		disk(at,47,Color("173c52"),COPPER,3)
-		pic((SYMBOL+[portrait(b.primary().kind)])[i],at,Vector2.ONE*78)
-		label((SECTION+["御兽"])[i],at+Vector2(0,65),26,PAPER,3)
+		var at=Vector2(inset+span*(i+.55),703)
+		pic((SYMBOL+["team"])[i],at,Vector2.ONE*115)
+		label((SECTION+["御兽"])[i],at+Vector2(0,72),23,PAPER,4)
 		buttons[(ENTRY+["team"])[i]]=Rect2(at-Vector2(span*.46,50),Vector2(span*.92,142))
 		var badge=0
 		if i==1:
@@ -174,15 +186,18 @@ func world():
 	var btn=Rect2(right-292,689,288,94)
 	box(btn,Color("cf4a22"),GOLD,4,27)
 	box(btn.grow(-8),Color.TRANSPARENT,Color("e28d41"),2,22)
-	label("出发   "+b.CHAPTERS[b.stage],btn.get_center(),31,PAPER,4,Color("822f1b"))
+	pic("fight",btn.get_center()-Vector2(83,0),Vector2.ONE*78)
+	label("出发",btn.get_center()+Vector2(34,0),36,PAPER,4,Color("822f1b"))
 	buttons.main=btn
 	if b.team.size()==1 and b.marks.size()>0 and b.tokens[4]>0 and b.marks[0].kind==0:
-		box(area(386,590,668,51),Color("10273aef"),GOLD,2,22)
-		txt("初行礼已到   ·   去契约台用天令结契青芽兽",720,615,25,GOLD)
-		buttons.gift=area(386,590,668,51)
+		art("gift",610,604,95)
+		portrait_at(0,pos(702,604),73)
+		art("token4",784,604,80)
+		art("forward",858,604,65)
+		buttons.gift=area(555,552,352,102)
 
 func stage_info():
-	heading(b.CHAPTERS[b.stage],"第 %d 关    ·    三波挑战    ·    推荐等级 %d"%[b.stage+1,b.stage*2+1])
+	heading(b.CHAPTERS[b.stage],"第 %d 关     ·     推荐 Lv.%d"%[b.stage+1,b.stage*2+1])
 	var boss=b.WAVES[b.stage][2][0]
 	box(area(128,182,565,365),DARK,COPPER,3,16)
 	pic(b.SCENES[b.stage],pos(410,364),Vector2(554,351))
@@ -201,13 +216,20 @@ func stage_info():
 		var k=kinds[i]
 		var x=1024+(i-(kinds.size()-1)*.5)*minf(108,500.0/(kinds.size()-1))
 		portrait_at(k,pos(x,291),73 if kinds.size()>6 else 82)
-		txt(b.ELEMENT[k],x,354,22,Color(b.COLORS[b.ELEMENT[k]]))
+		art("el"+b.ELEMENT[k],x,350,43)
 	line(741,389,560)
-	txt(b.SETS[b.stage]+"套装  ·  契约令  ·  技能石  ·  经验丹",1024,431,25)
-	txt("首次通关赠首领印记、玄令和三件装备",1024,484,24,AQUA)
-	txt("三星   通关  /  剩余生命六成  /  45 秒内",1024,536,23,MUTED)
+	for i in 6:
+		var icon="gear"+str(b.stage*4+i) if i<3 else ["token2","stone"+str(b.STONE[boss]-12),"pill"][i-3]
+		art(icon,790+94*i,444,75)
+	for i in 3:
+		var x=795+i*175
+		art(["flag","hp","time"][i],x,532,51)
+		txt(["通关","60%","45s"][i],x+72,532,24)
 	var mult=b.factor(b.spell()[1],b.ELEMENT[boss])
-	txt("战技  "+b.spell()[0]+" · "+b.spell()[1]+"      对首领 ×"+str(mult),1024,598,27,AQUA if mult>1 else GOLD)
+	art("move"+str(b.primary().move),900,596,58)
+	art("forward",972,596,45)
+	portrait_at(boss,pos(1042,596),58)
+	txt("×"+str(mult),1135,596,27,AQUA if mult>1 else GOLD)
 	use_button("team","调整阵容",211,669,320,69)
 	use_button("hard","试炼  ·  双倍灵币" if b.stars[b.stage] else "通关解锁试炼",726,654,286,80,false,b.stars[b.stage]>0,24)
 	use_button("start","开启挑战",1036,654,255,80,true)
@@ -239,12 +261,12 @@ func values(u,x,y):
 	var a=b.stats(u)
 	for i in 5:
 		var xx=x+i*116
-		txt(b.STAT[i],xx,y,23,MUTED)
+		art(["hp","mp","gear7","sword","armor"][i],xx,y,46)
 		txt(str(b.BASE[u.kind][i])+" / "+str(u.iv[i]),xx,y+39,25,AQUA)
 		txt(a[i],xx,y+83,29,GOLD)
 
 func seal():
-	heading("契约台","野外击败有 10% 留下印记   ·   未使用的印记永久保留")
+	heading("契约台","野外印记掉率 10%")
 	if b.marks.is_empty():
 		art("seal",720,331,176)
 		txt("暂无印记",720,488,35,GOLD)
@@ -252,31 +274,37 @@ func seal():
 		use_button("world","回山海图",570,620,300,78,true)
 		return
 	pick=clampi(pick,0,b.marks.size()-1)
+	use_button("discard","丢弃",128,178,86,76)
 	var u=b.marks[pick]
 	specimen(u,369,357,217)
 	txt(b.form(u)+b.NAMES[u.kind]+"  ·  "+b.ELEMENT[u.kind],369,529,34,GOLD)
 	txt(b.talent(u),369,581,26,AQUA)
 	txt("印记  %d / %d"%[pick+1,b.marks.size()],369,646,24)
-	use_button("prior","上一只",147,615,135,62,false,pick>0,23)
-	use_button("later","下一只",456,615,135,62,false,pick+1<b.marks.size(),23)
-	txt("Lv.%d     种族 / 个体     ·     下方为实际能力"%u.lv,969,201,25,MUTED)
+	if b.marks.size()>1:
+		menu_icon("prior","prev",area(147,606,135,80),pick>0)
+		menu_icon("later","next",area(456,606,135,80),pick+1<b.marks.size())
+	txt("Lv.%d     ·     种族 / 个体"%u.lv,969,201,25,MUTED)
 	values(u,739,256)
 	line(661,375,635)
 	for i in 5:
 		var x=659+i*131
 		band(x,403,116,143,i==rank)
-		draw_texture_rect_region(textures.seals,area(x+25,410,66,66),Rect2(i*200,0,200,200))
+		art("token"+str(i),x+58,444,77)
 		txt(b.TOKENS[i]+" ×"+str(b.tokens[i]),x+58,493,23)
 		txt(["×1","×1.5","×2","×5","必成"][i],x+58,526,21,GOLD)
 		buttons["rank"+str(i)]=area(x,401,116,147)
-	txt("成功率  %.1f%%     每次消耗印记与令牌各一枚"%[b.chance(u,rank)*100],975,596,23,PAPER)
+	art("seal",833,591,55)
+	txt("+",882,591,28,GOLD)
+	art("token"+str(rank),933,591,55)
+	art("forward",1000,591,42)
+	txt("%.1f%%"%[b.chance(u,rank)*100],1095,591,30,GOLD)
 	use_button("contract","使用"+b.TOKENS[rank]+"令结契",771,637,410,84,true,b.tokens[rank]>0)
 	var special=[]
 	if u.size!=0:
 		special.append(b.STAT[u.boost]+" +30%")
 	if u.bless>=0:
 		special.append(b.STAT[u.bless]+" +50%")
-	txt("总计 %d 枚印记"%b.marks.size() if special.is_empty() else "   ".join(special),369,714,22,MUTED)
+	txt("   ".join(special),369,714,22,MUTED)
 
 func dex():
 	heading("灵兽志","已点亮  %d / %d    ·    结契或进化可点亮图鉴"%[b.seen.size(),b.KINDS.size()])
@@ -289,7 +317,7 @@ func dex():
 		band(x,y,196,101,k==kind)
 		portrait_at(k,pos(x+49,y+50),79,owned or k==kind)
 		txt(b.NAMES[k],x+142,y+34,24,GOLD if k==kind else PAPER)
-		txt("已结契" if owned else "未点亮",x+142,y+70,20,AQUA if owned else MUTED)
+		art("check" if owned else "lock",x+142,y+71,38)
 		buttons["kind"+str(k)]=area(x,y,196,101)
 	var lit=b.seen.has(kind)
 	var el=b.ELEMENT[kind]
@@ -300,7 +328,7 @@ func dex():
 	txt("灵兽  %02d"%(order.find(kind)+1),667,251,25,Color("905731"))
 	txt(b.NAMES[kind],667,309,41,pigment)
 	box(area(627,345,80,44),accent,Color("db7755"),2,8)
-	txt(el+"系",667,367,25,PAPER)
+	art("el"+el,667,367,45)
 	var t=1.22-maxf(0,preview_until-clock)
 	var scale_px=252.0
 	var base=pos(969,488)
@@ -338,7 +366,7 @@ func dex():
 		transform()
 
 func roster():
-	heading("御兽","主控与助战杀敌得经验   ·   首领必掉经验丹")
+	heading("御兽","主控与助战共享击败经验")
 	for j in 5:
 		var idx=page*5+j
 		if idx>=b.team.size():
@@ -371,16 +399,19 @@ func roster():
 	values(u,755,445)
 	var full=u.lv>=b.MAX_LEVEL
 	var amount=mini(b.PILL_XP,b.xp_needed(u)-u.xp) if u.lv==b.MAX_LEVEL-1 else b.PILL_XP
-	var pill_label="已满级" if full else "服用经验丹 +%d   剩%d颗"%[amount,b.pills]
-	use_button("pill",pill_label,557,583,320,65,true,b.pills>0 and not full,22)
+	var pill_label="已满级" if full else "服用  +%d    ×%d"%[amount,b.pills]
+	use_button("pill","      "+pill_label,557,583,320,65,true,b.pills>0 and not full,23)
+	art("pill",604,615,62)
 	var evo=b.evo_target(u.kind)
 	var eligible=(u.kind==0 and u.lv>=4) or (u.kind==1 and b.essence>=1)
 	var desc="无后续进化"
 	if evo>=0:
 		desc="进化为"+b.NAMES[evo]+("  ·  需4级" if u.kind==0 else "  ·  雷晶 %d/1"%b.essence)
 	use_button("evolve",desc,900,583,405,65,eligible,eligible,24)
-	use_button("moves","招式   ·   "+b.MOVES[u.move][0],557,663,320,65)
-	use_button("gear","穿戴装备",900,663,405,65)
+	use_button("moves",b.MOVES[u.move][0],557,663,320,65)
+	art("move"+str(u.move),609,695,62)
+	use_button("gear","装备",900,663,405,65)
+	art("armor",988,695,61)
 
 func moves():
 	var u=b.team[who]
@@ -405,10 +436,11 @@ func moves():
 		if m>=12:
 			how="已习得" if learned else "学习需石   %d/1"%b.stones[m-12]
 		band(x,y,383,82,m==u.move)
-		txt(data[0]+" · "+data[1],x+83,y+25,24,Color(b.COLORS[data[1]]))
+		art("move"+str(m),x+32,y+25,47)
+		txt(data[0],x+100,y+25,24,Color(b.COLORS[data[1]]))
 		txt(how,x+268,y+25,21,MUTED)
 		txt("威力 %d   "%data[2]+b.EFFECT[data[3]],x+127,y+59,21)
-		txt("使用中" if u.move==m else ("装备" if learned else ("学习" if can else "未解锁")),x+316,y+59,21,GOLD if can else MUTED)
+		art("check" if u.move==m else ("wear" if learned else ("book" if can else "lock")),x+323,y+58,42)
 		if can:
 			buttons["skill"+str(m)]=area(x,y,383,82)
 
@@ -421,26 +453,63 @@ func matching():
 	items.sort_custom(func(a,c):return b.gear[a].value>b.gear[c].value)
 	return items
 
+func supplies():
+	var items=[["pill","经验丹",b.pills],["essence","雷晶",b.essence],["seal","印记",b.marks.size()]]
+	for i in 5:
+		items.append(["token"+str(i),b.TOKENS[i]+"令",b.tokens[i]])
+	for i in 8:
+		items.append(["stone"+str(i),b.MOVES[12+i][0]+"石",b.stones[i]])
+	for i in items.size():
+		var x=127+301*(i%4)
+		var y=260+119*floori(i/4.0)
+		var item=items[i]
+		var owned=item[2]>0
+		band(x,y,282,104,owned)
+		art(item[0],x+56,y+52,82,Color.WHITE if owned else Color("737287"))
+		txt(item[1],x+183,y+34,25,PAPER if owned else MUTED)
+		txt("×%d"%item[2],x+183,y+73,26,GOLD if owned else MUTED)
+
 func equipment():
 	var u=b.team[who]
-	heading({"gear":"行囊","index":"藏器录","forge":"炼宝炉"}[mode],"已发现 %d / 24    ·    装备属于各自灵兽"%b.catalog.size())
-	for j in 3:
-		var key=["gear","index","forge"][j]
-		use_button(key,["穿戴","装备图鉴","合成法宝"][j],129+403*j,170,381,63,key==mode)
+	var field=bag_return!=""
+	heading({"gear":"行囊","supply":"行囊","index":"藏器录","forge":"炼宝炉"}[mode],"战斗暂停" if field else "藏器  %d / 24"%b.catalog.size())
+	var tabs=["gear","supply"] if field else ["gear","supply","index","forge"]
+	var step=1200.0/tabs.size()
+	for j in tabs.size():
+		var left_x=128+step*j
+		var active=tabs[j]==mode
+		band(left_x,165,step-14,76,active)
+		art(["armor","supply","armory","jar"][j],left_x+step*.5-(65 if active else 7),203,72)
+		if active:
+			txt(["穿戴","物品","藏器录","炼宝炉"][j],left_x+step*.5+30,203,25,GOLD)
+		buttons[tabs[j]]=area(left_x,165,step-14,76)
+	if mode=="supply":
+		supplies()
+		return
 	if mode=="gear":
 		portrait_at(u.kind,pos(227,331),147)
 		txt(b.NAMES[u.kind]+"  Lv."+str(u.lv),444,321,30,GOLD)
-		use_button("team","切换灵兽",332,353,230,58,false,true,23)
+		if field:
+			use_button("swap_target","助战" if who==b.leader else "主控",332,353,230,58,false,b.assist>=0,23)
+		else:
+			use_button("team","切换灵兽",332,353,230,58,false,true,23)
 		for i in 4:
 			var y=432+i*74
 			var item=u.worn[i]
 			band(127,y,449,66,i==slot)
-			art(b.ICONS[i],172,y+33,55)
-			txt(b.SLOTS[i],257,y+32,24,MUTED)
-			txt("未穿戴" if item<0 else b.item_name(b.gear[item].id)+" +"+str(b.gear[item].value),437,y+32,24,GOLD)
+			var icon="gear"+str(b.gear[item].id) if item>=0 else ["sword","armor","ring","relic"][i]
+			art(icon,175,y+33,62,Color.WHITE if item>=0 else Color("b09bb4"))
+			if item>=0:
+				txt(b.item_name(b.gear[item].id)+" +"+str(b.gear[item].value),377,y+32,25,GOLD)
+			else:
+				txt(b.SLOTS[i],377,y+32,24,MUTED)
 			buttons["slot"+str(i)]=area(127,y,449,66)
 		var items=matching()
-		txt("可用"+b.SLOTS[slot]+"    ·    按加成排序",955,275,24,MUTED)
+		var stat=b.GEAR_STAT[slot]
+		var stat_icon=["sword","armor","hp","mp"][slot]
+		art(stat_icon,827,275,49)
+		txt("%d"%b.stats(u)[stat],889,275,26,GOLD)
+		txt(b.SLOTS[slot]+"   ×"+str(items.size()),1066,275,24,MUTED)
 		for j in 4:
 			if j+page*4>=items.size():
 				break
@@ -448,13 +517,16 @@ func equipment():
 			var item=b.gear[id]
 			var y=307+j*88
 			band(616,y,688,78,item.owner==who)
-			art(b.ICONS[slot],662,y+39,61)
+			art("gear"+str(item.id),662,y+39,68)
 			txt(b.item_name(item.id),823,y+39,25,GOLD)
-			txt(b.STAT[b.GEAR_STAT[slot]]+" +"+str(item.value),1031,y+39,24)
-			use_button("wear"+str(id),"卸下" if item.owner==who else "穿戴",1152,y+10,135,58,item.owner!=who,true,23)
+			art(stat_icon,985,y+39,49)
+			txt("+"+str(item.value),1052,y+39,27)
+			menu_icon("wear"+str(id),"remove" if item.owner==who else "wear",area(1148,y+2,142,74))
 		if items.is_empty():
-			txt("首胜得三件装备，可入炉合法宝",955,458,26)
-			use_button("index","查看获取途径",817,525,290,72,true)
+			art(["sword","armor","ring","relic"][slot],955,393,93,Color("9d8197"))
+			txt("暂无可用"+b.SLOTS[slot],955,483,25,MUTED)
+			if not field:
+				use_button("index","查看获取途径",817,525,290,72,true)
 		var worn=u.worn[slot]
 		if worn>=0:
 			var target=b.gear[worn]
@@ -473,17 +545,17 @@ func equipment():
 			var id=region*4+i
 			var y=263+i*115
 			band(486,y,818,103,b.catalog.has(id))
-			art(b.ICONS[i],549,y+51,80)
+			art("gear"+str(id),549,y+51,85)
 			txt(b.item_name(id),738,y+33,27,GOLD)
 			txt(b.STAT[b.GEAR_STAT[i]]+" +%d ~ %d"%b.span(id),979,y+33,24)
-			txt("已获得" if b.catalog.has(id) else "未发现",1211,y+33,22,AQUA if b.catalog.has(id) else MUTED)
+			art("check" if b.catalog.has(id) else "lock",1211,y+40,53)
 			txt(b.CHAPTERS[region]+"掉落，首胜必得" if i<3 else "同套三件合成    ·    "+b.TRAITS[region],915,y+74,22)
 	else:
 		var mats=b.materials(region)
 		txt(b.SETS[region]+"套装   ·   同关三件合一",897,293,31,GOLD)
 		for i in 3:
 			var x=627+267*i
-			art(b.ICONS[i],x,400,103)
+			art("gear"+str(region*4+i),x,400,115)
 			txt(b.item_name(region*4+i),x,486,26)
 			txt("缺少闲置装备" if mats[i]<0 else "可用  +"+str(b.gear[mats[i]].value),x,525,22,MUTED if mats[i]<0 else AQUA)
 		txt("消耗各类最低值闲置装备    ·    "+b.TRAITS[region],896,584,23)
@@ -499,7 +571,10 @@ func awards():
 		band(x,y,382,246,active)
 		art("star",x+99,y+62,70)
 		txt("%d 星"%(3*(i+1)),x+212,y+60,33,GOLD)
-		txt("天令 ×1    灵币 ×"+str(60*(i+1)),x+190,y+125,24)
+		art("token4",x+92,y+125,55)
+		txt("×1",x+141,y+125,24)
+		art("coin",x+214,y+125,50)
+		txt("×"+str(60*(i+1)),x+288,y+125,24)
 		use_button("claim"+str(i),"已领取" if got else ("领取" if active else "未达成"),x+72,y+160,239,64,true,active)
 
 func help():
@@ -508,15 +583,38 @@ func help():
 		var el=["金","木","土","水","火","风","冰","雷"][j]
 		var x=200+(j%4)*295
 		var y=234+103*floori(j/4.0)
-		disk(pos(x,y),37,Color(b.COLORS[el]),PAPER,2)
-		txt(el,x,y,29,INK)
-		txt("克  "+b.STRONG[el],x+121,y,28)
-	line(130,406,1180)
-	txt("克制伤害 ×1.5   ·   逆克 ×0.75   ·   普攻看主控属性，战技与助战看招式属性",720,454,25,GOLD)
-	txt("灵兽被击败后有 10% 留下印记。用契约令尝试结契，天令必成。",720,511,25)
-	txt("主控和助战杀敌升级，首领必掉经验丹。御兽可服丹，行囊可用灵币淬炼装备。",720,561,25)
-	txt("第三击挑空地面小怪，跳起追击伤害更高。战意满时按爆发或合鸣，强化 5 秒。",720,614,25)
-	use_button("audio","音效   "+("关" if quiet else "开"),547,658,340,70,true)
+		art("el"+el,x,y,65)
+		txt(el,x,y+40,18,MUTED)
+		art("forward",x+65,y,41)
+		for k in b.STRONG[el].length():
+			art("el"+b.STRONG[el][k],x+125+k*57,y,56)
+	line(130,413,1180)
+	txt("克制 ×1.5   ·   逆克 ×0.75",720,449,23,GOLD)
+	var icons=["forward","pouch","backpack","claw","rage","trash"]
+	var tips=["向右前进，清场后继续","走近地上物品即可拾取","战中换装  B","第三击挑空，跳起追击","战意满时爆发  I","契约台可丢弃印记"]
+	for i in icons.size():
+		var x=178+580*(i%2)
+		var y=506+63*floori(i/2.0)
+		art(icons[i],x,y,59)
+		txt(tips[i],x+270,y,24)
+	menu_icon("audio","mute" if quiet else "sound",area(664,668,112,76))
+
+func reward_icon(tag):
+	if tag=="经验丹":
+		return "pill"
+	if tag=="雷晶":
+		return "essence"
+	if tag.ends_with("印记"):
+		return portrait(b.WAVES[b.stage][2][0] if tag=="首胜首领印记" else b.NAMES.find(tag.trim_suffix("印记")))
+	if tag.ends_with("令"):
+		return "token"+str(b.TOKENS.find(tag.right(2).left(1)))
+	for i in 8:
+		if tag==b.MOVES[12+i][0]+"石":
+			return "stone"+str(i)
+	for i in 24:
+		if tag==b.item_name(i):
+			return "gear"+str(i)
+	return "pouch"
 
 func result():
 	var won=mode=="win"
@@ -532,19 +630,33 @@ func result():
 		gains+="    助战 +%d"%b.ally_xp_gain
 	txt(gains,361,627,23,AQUA)
 	if paused:
-		txt("主控   "+b.ELEMENT[u.kind]+"系    ·    "+b.spell()[0]+"   "+b.EFFECT[b.spell()[3]],908,232,30,GOLD)
-		txt("每次施放消耗 %d 法力"%b.cost(),908,272,23,MUTED)
-		txt("第三击挑空小怪，跳起追击伤害提高 35%",908,311,24)
-		txt("生命 %d / %d      法力 %d / %d"%[b.hp,b.max_hp,b.mp,b.max_mp],908,377,26)
-		txt("助战    "+("未结契" if b.partner<0 else b.NAMES[b.partner]+"   ·   "+b.MOVES[b.team[b.assist].move][0]),908,451,26,AQUA)
-		txt("战意满时按 I 或点爆发 / 合鸣，强化 5 秒",908,509,24,GOLD)
-		use_button("audio","音效  "+("关" if quiet else "开"),763,546,290,65)
+		art("move"+str(u.move),688,242,92)
+		txt(b.spell()[0]+"   ·   "+b.EFFECT[b.spell()[3]],925,241,29,GOLD)
+		art("mp",1126,241,45)
+		txt(b.cost(),1188,241,25)
+		art("hp",701,345,57)
+		txt("%d / %d"%[b.hp,b.max_hp],818,345,26)
+		art("mp",986,345,57)
+		txt("%d / %d"%[b.mp,b.max_mp],1103,345,26)
+		if b.partner>=0:
+			portrait_at(b.partner,pos(707,438),74)
+			art("move"+str(b.team[b.assist].move),794,438,66)
+			txt(b.NAMES[b.partner]+"   ·   "+b.MOVES[b.team[b.assist].move][0],1014,438,25,AQUA)
+		else:
+			txt("未设助战",908,438,24,MUTED)
+		line(607,507,600)
+		menu_icon("audio","mute" if quiet else "sound",area(701,534,118,97))
+		menu_icon("bag","backpack",area(995,534,118,97))
 	else:
-		txt("%.1f 秒     %d 连击     +%d 灵币"%[b.now,b.best,b.gain],912,213,32,GOLD)
+		art("time",630,210,49)
+		txt("%.1f s"%b.now,726,210,28,GOLD)
+		txt("%d 连击"%b.best,922,210,28,GOLD)
+		art("coin",1081,210,53)
+		txt("+%d"%b.gain,1171,210,28,GOLD)
 		if won:
 			star_row(912,279,b.earned)
 		else:
-			txt("已保留掉落，试试针对首领的属性配招",912,278,24,AQUA)
+			txt("已保留拾取的物品",912,278,24,AQUA)
 		var tags=b.haul.keys()
 		for j in 8:
 			var idx=j+page*8
@@ -553,12 +665,16 @@ func result():
 			var x=557+379*(j%2)
 			var y=321+66*floori(j/2.0)
 			band(x,y,357,57)
-			txt(tags[idx]+"  ×"+str(b.haul[tags[idx]]),x+178,y+28,23)
+			art(reward_icon(tags[idx]),x+41,y+28,54)
+			txt(tags[idx]+"  ×"+str(b.haul[tags[idx]]),x+201,y+28,22)
 		if tags.size()>8:
 			pager(ceili(tags.size()/8.0),586,710,423)
-	use_button("world","返回山海图",153,659,321,77)
-	use_button("retry","再来一次",547,659,332,77)
-	use_button("main","继续战斗" if paused else ("前往下一关" if won and b.stage<5 else "整备队伍"),946,659,346,77,true)
+	menu_icon("world","map",area(214,645,288,107))
+	menu_icon("retry","retry",area(633,655,175,88))
+	if paused:
+		menu_icon("main","resume",area(1004,648,210,101))
+	else:
+		use_button("main","下一关" if won and b.stage<5 else "整备队伍",946,659,346,77,true)
 
 
 func go(screen):
@@ -577,12 +693,22 @@ func finish(won):
 	super.finish(won)
 
 func toggle_pause():
+	if bag_return!="":
+		var previous=bag_return
+		bag_return=""
+		go(previous)
+		save_game()
+		return
 	match mode:
+		"discard":
+			discard_index=-1
+			go("seal")
+		"leave_prompt": go("play")
 		"boon": go("stage")
 		"moves":
 			go("team")
 			page=floori(who/5.0)
-		"team","gear","forge","index","seal","dex","stars","stage","help":
+		"team","gear","supply","forge","index","seal","dex","stars","stage","help":
 			go("world")
 		"win","loss":
 			go("world")
@@ -591,12 +717,43 @@ func toggle_pause():
 	buttons.clear()
 
 func action(key):
+	if key=="gear" and mode in ["play","pause","guide"]:
+		key="bag"
 	if key!="contract":
 		confirm_mark=false
 	sound("tap")
 	until=0.0
 	var num=int(key.trim_prefix(key.rstrip("0123456789")))
 	match key:
+		"bag":
+			if bag_return!="" or mode in ["gear","supply"]:
+				toggle_pause()
+			else:
+				bag_return=mode if mode in ["play","pause","guide"] else ""
+				who=b.leader
+				slot=0
+				region=b.stage
+				go("gear")
+		"swap_target":
+			if bag_return!="" and b.assist>=0:
+				who=b.assist if who==b.leader else b.leader
+				page=0
+		"leave_loot":
+			if b.ground.is_empty():
+				b.finish_looting()
+			else:
+				go("leave_prompt")
+		"settle": b.finish_looting()
+		"discard":
+			if mode=="seal" and pick>=0 and pick<b.marks.size():
+				discard_index=pick
+				go("discard")
+		"discard_yes":
+			if mode=="discard" and b.discard_mark(discard_index):
+				pick=maxi(0,mini(discard_index,b.marks.size()-1))
+				discard_index=-1
+				go("seal")
+				tell("印记已丢弃")
 		"main":
 			match mode:
 				"world": go("stage")
@@ -626,7 +783,7 @@ func action(key):
 			go("world")
 		"show": preview_until=clock+1.22
 		"audio": quiet=not quiet
-		"dex","gear","team","moves","index","forge","seal","stars","help":
+		"dex","gear","supply","team","moves","index","forge","seal","stars","help":
 			if mode in ["world","stage"]:
 				who=b.leader
 				region=b.stage
@@ -685,6 +842,8 @@ func action(key):
 				tell(msg)
 		"temper":
 			if b.temper(who,slot):
+				if bag_return!="":
+					b.update_equipment()
 				sound("coin")
 				tell("淬炼成功   "+b.SLOTS[slot]+"加成 +1")
 		"evolve":
@@ -715,7 +874,9 @@ func action(key):
 				"region": region=num
 				"unit": who=num
 				"rank": rank=num
-				"wear": b.equip(who,num)
+				"wear":
+					if b.equip(who,num) and bag_return!="":
+						b.update_equipment()
 				"skill":
 					if b.set_move(who,num):
 						tell("当前招式   "+b.MOVES[num][0])

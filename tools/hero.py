@@ -200,7 +200,15 @@ def make():
     render("tails",800,176,"".join(at(160*i+150,166,tail(i)) for i in range(5)),defs,2)
     render("ember",304,228,at(147,214,tail()+poses[0]),defs,3)
     render("portrait",160,160,at(80,96,head(),1.12,-4),defs,2)
-    icon=r(0,0,192,192,"@sky")+e(99,107,84,84,"ffd652")+e(96,186,89,34,"@red",ink,6)+at(96,114,head(),1.29,-5)
+    launcher()
+
+def launcher():
+    icon=r(0,0,192,192,"@black")+e(96,96,89,89,"@gold",ink,4)+e(96,96,79,79,"@red",ink,5)
+    rim=path("-90 -47Q-84 -83 -49 -89L-60 -70L-81 -45Z","@gold",3)
+    icon+="".join(at(96,96,rim,1,n*90) for n in range(4))
+    icon+=e(96,156,58,19,"@red",ink,5)+at(96,108,head(),1.1,-8)
+    icon+=path("96 148L116 166L96 189L76 166Z","@gold")+path("96 156L107 166L96 179L85 166Z","@coat",3)
+    icon+=p("151 15L156 31L171 35L156 40L151 54L148 40L134 35L148 31Z",milk)
     render("icon",192,192,icon,defs)
 if __name__=="__main__":
     make()

@@ -108,15 +108,19 @@ func run():
 		check(b.trial and b.blessing==i,"boon")
 		var tokens=b.tokens[2]
 		for wave in 3:
+			advance(b)
 			for foe in b.foes:
 				b.strike(foe,9999,true)
 			b.tick(.016,1,false)
+		b.finish_looting()
 		check(b.ended and b.tokens[2]>tokens and b.haul.has("试炼玄令"),"trial drops")
 		scene.action("world")
+	field_controls(scene)
 	scene.queue_free()
 	await process_frame
 	var loser = Battle.new()
 	loser.begin()
+	advance(loser)
 	loser.act("leap",0)
 	for i in 3600:
 		loser.tick(dt,0,false)
@@ -133,6 +137,13 @@ func run():
 			for frame in 7200:
 				if player.ended:
 					break
+				if player.phase!=player.Phase.FIGHT:
+					var dir=1.0
+					if player.phase==player.Phase.LOOT and not player.ground.is_empty():
+						var gap=player.ground.back().x-player.scroll_x-player.hero.x
+						dir=signf(gap) if absf(gap)>24 else 0.0
+					player.tick(dt,dir,false)
+					continue
 				var target = player.nearest()
 				var dx = target.x-player.hero.x if target!=null else 0
 				var axis = signf(dx) if absf(dx)>96 else 0.0
@@ -154,11 +165,133 @@ func run():
 					player.equip(0,idx)
 			check(player.pills==map+1 and player.level>=map*2+3,"natural progression")
 		check(player.cleared,"all maps completed")
+	route_and_loot()
 	growth()
 	combat()
 	systems()
 	print("FAILED" if failed else "PASS")
 	quit(1 if failed else 0)
+
+func field_controls(scene):
+	var b=Battle.new()
+	scene.b=b
+	b.width=scene.W
+	b.adopt(b.individual(0))
+	b.marks.append(b.individual(1))
+	scene.go("seal")
+	scene.pick=1
+	var tokens=b.tokens.duplicate()
+	scene.action("discard")
+	check(scene.mode=="discard" and b.marks.size()==2,"discard requires confirmation")
+	scene.action("back")
+	check(scene.mode=="seal" and b.marks.size()==2,"cancel discard")
+	scene.action("discard")
+	scene.action("discard_yes")
+	check(scene.pick==0 and b.marks.size()==1 and b.marks[0].kind==0,"discard selected individual")
+	scene.action("discard")
+	scene.action("discard_yes")
+	check(b.marks.is_empty() and b.tokens==tokens and b.team.size()==2,"discard last, no token cost")
+	scene.enter()
+	advance(b)
+	b.hp-=22
+	b.mp-=18
+	b.cooldown.call=2
+	var snap=[b.hero,b.now,b.hp,b.mp,b.foes.duplicate(true),b.cooldown.duplicate()]
+	var attack=b.attributes[3]
+	var idx=b.give_item(0)
+	var item=b.give_item(2)
+	var relic=b.give_item(15)
+	scene.pointer(7,Vector2(scene.W-scene.inset-177,68+scene.offset_y),true)
+	scene._physics_process(.6)
+	check(scene.mode=="gear" and scene.bag_return=="play","touch opens bag")
+	scene.action("wear"+str(idx))
+	check(b.attributes[3]==attack+b.gear[idx].value,"weapon applies immediately")
+	scene.action("wear"+str(item))
+	check(b.max_hp==b.stats(b.primary())[0] and b.hp==snap[2],"health item cannot heal")
+	scene.action("swap_target")
+	scene.action("wear"+str(relic))
+	check(b.cost()==15 and b.assist==scene.who,"change assistant relic")
+	scene.action("supply")
+	var key=InputEventKey.new()
+	key.keycode=KEY_B
+	key.pressed=true
+	scene._input(key)
+	check(scene.mode=="play" and scene.bag_return=="","B closes materials")
+	check(snap==[b.hero,b.now,b.hp,b.mp,b.foes,b.cooldown],"bag freezes state")
+	scene._input(key)
+	scene.action("wear"+str(idx))
+	scene.action("back")
+	check(scene.mode=="play" and b.attributes[3]==attack,"B opens bag and unequip")
+	scene.toggle_pause()
+	scene.action("bag")
+	scene.toggle_pause()
+	check(scene.mode=="pause","bag opened from pause returns to pause")
+	scene.toggle_pause()
+	b.wave=2
+	b.spawn()
+	for f in b.foes:
+		b.strike(f,9999,true)
+	b.tick(.02,0,false)
+	scene.action("leave_loot")
+	check(scene.mode=="leave_prompt" and not b.ended,"confirm unclaimed loot")
+	scene.action("back")
+	check(scene.mode=="play" and not b.ground.is_empty(),"cancel exit keeps drops")
+	scene.action("leave_loot")
+	scene.action("settle")
+	check(b.ended and b.pills==0,"leaving does not award floor loot")
+
+func route_and_loot():
+	var b=Battle.new()
+	b.begin()
+	for i in 250:
+		b.tick(.016,-1,true)
+	check(b.foes.is_empty() and b.phase==b.Phase.ROAD,"no spawns while moving left")
+	advance(b)
+	var camera=b.scroll_x
+	b.grace=20
+	for i in 210:
+		b.tick(.016,1,false)
+	check(b.wave==0 and b.scroll_x==camera and not b.foes.is_empty(),"cannot bypass live foes")
+	b.begin()
+	check(b.foes.is_empty() and b.shots.is_empty() and b.traps.is_empty(),"retry clears arena")
+	advance(b)
+	var origin=Vector2(b.width*.8,b.FLOOR_Y-60)
+	var u=b.individual(2)
+	var eq=b.roll_item(1)
+	var items=[{"type":"gear","item":eq},{"type":"mark","unit":u},{"type":"stone","move":13},
+		{"type":"token","rank":2},{"type":"essence"},{"type":"pill"},{"type":"coin","count":60}]
+	var snapshot=b.export_data()
+	b.scatter(items,origin)
+	b.scatter([{"type":"pill"}],origin)
+	b.gather(.5)
+	check(b.ground.size()==8 and b.export_data()==snapshot and b.haul.is_empty(),"no remote collection")
+	for i in b.ground.size():
+		for j in i:
+			var a=b.ground[i]
+			var c=b.ground[j]
+			check(a.row!=c.row or absf(a.x-c.x)>=62,"overlapping drops are separated")
+	for item in b.ground.duplicate():
+		b.hero.x=item.x-b.scroll_x
+		b.gather(.016)
+	b.gather(.016)
+	check(b.ground.is_empty() and b.gear==[eq] and b.marks.back()==u and b.tokens[2]==2,"individual and item preserved")
+	check(b.essence==1 and b.stones[1]==1 and b.pills==2 and b.gain==60 and b.coins==60,"one pickup per drop")
+	for f in b.foes:
+		b.strike(f,9999,true)
+	for i in 150:
+		b.tick(.016,0,false)
+	check(b.phase==b.Phase.ROAD and b.foes.is_empty() and b.wave==1,"clear waits for forward movement")
+	advance(b)
+	check(b.wave==1 and b.scroll_x>camera,"next arena")
+	b.begin()
+	check(b.ground.is_empty() and b.pills==2,"replay keeps inventory, clears field")
+
+func advance(b):
+	for i in 900:
+		if b.phase==b.Phase.FIGHT:
+			return
+		b.tick(1.0/60,1,false)
+	check(false,"road never reached encounter")
 
 func growth():
 	var b=Battle.new()
@@ -169,6 +302,7 @@ func growth():
 	b.trial=true
 	b.blessing=0
 	b.begin()
+	advance(b)
 	b.hp-=18
 	var foe=b.foes[0]
 	var hp_before=b.max_hp
@@ -213,6 +347,7 @@ func growth():
 func combat():
 	var b=Battle.new()
 	b.begin()
+	advance(b)
 	var f=b.foes[0]
 	f.x=b.hero.x+92
 	f.hp=10000
@@ -267,8 +402,9 @@ func systems():
 		holy+=int(u.bless>=0)
 		for v in u.iv:
 			check(v>=1 and v<=10,"iv bounds")
-		b.drops(u,false)
-	mark=b.marks.size()-1
+		for item in b.drops(u,false):
+			if item.type=="mark":
+				mark+=1
 	print("100k trials  giant/tiny/hidden/holy/mark ",[huge,small,hidden,holy,mark])
 	check(abs(huge-1000)<140 and abs(small-1000)<140 and abs(hidden-5000)<400 and abs(holy-100)<46 and abs(mark-10000)<470,"probabilities")
 	b=Battle.new()
@@ -308,6 +444,7 @@ func systems():
 		b.begin()
 		check(b.relic(i),"artifact match")
 		if i==2:
+			b.spawn()
 			check(b.grace==2,"mirror shield")
 		if i==3:
 			check(b.cost()==15,"water cost")

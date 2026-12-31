@@ -34,7 +34,6 @@ const WAVES = [
 	[[9,5,1,3],[8,6,7,5],[9,3,6]]]
 const HINT = ["跳过震地，木系可破土甲","冰与雷能击落风鹤","金系破花冠，躲开落雷","用火克金，避开水弹","火克冰，闪避冰柱","用土系迎战雷殿之主"]
 const SLOTS = ["武器","防具","饰品","法宝"]
-const ICONS = ["sword","armor","ring","jar"]
 const SETS = ["枫火","云霞","月影","碧波","霜华","天雷"]
 const SUFFIX = ["刃","甲","佩"]
 const RELICS = ["枫火葫芦","云霞履","月影镜","碧波珠","霜华扇","天雷鼓"]
@@ -243,6 +242,12 @@ func factor(a,d):
 func chance(unit,rank):
 	return minf(1.0,RATE[unit.kind]*MULT[rank])
 
+func discard_mark(index):
+	if index<0 or index>=marks.size():
+		return false
+	marks.remove_at(index)
+	return true
+
 func contract(index,rank):
 	if index<0 or index>=marks.size() or rank<0 or rank>=5 or tokens[rank]<1:
 		return -1
@@ -264,9 +269,16 @@ func span(id):
 	var low=[3,3,14,12][id%4]+region*[2,1,6,5][id%4]
 	return [low,low+[3,3,10,9][id%4]]
 
-func give_item(id):
+func roll_item(id):
 	var limits=span(id)
-	gear.append({"id":id,"value":rng.randi_range(limits[0],limits[1]),"owner":-1})
+	return {"id":id,"value":rng.randi_range(limits[0],limits[1]),"owner":-1}
+
+func give_item(id):
+	return store_item(roll_item(id))
+
+func store_item(item):
+	var id=item.id
+	gear.append(item)
 	if not catalog.has(id):
 		catalog.append(id)
 	return gear.size()-1
@@ -323,31 +335,50 @@ func forge(region):
 func record(tag,count=1):
 	haul[tag]=haul.get(tag,0)+count
 
+# Rolls belong to the defeated individual. Nothing enters the save until collected.
 func drops(u,boss):
+	var items=[]
 	if boss:
-		pills+=1
-		record("经验丹")
+		items.append({"type":"pill"})
 	var k=u.kind
 	if rng.randf()<.1:
-		marks.append(u.duplicate(true))
-		record(NAMES[k]+"印记")
+		items.append({"type":"mark","unit":u.duplicate(true)})
 	var roll=rng.randf()
 	for i in 5:
 		if roll<[.002,.012,.047,.13,.34][i]:
-			tokens[4-i]+=1
-			record(TOKENS[4-i]+"令")
+			items.append({"type":"token","rank":4-i})
 			break
 	if rng.randf()<(.60 if boss else .14):
-		var m=STONE[k]
-		stones[m-12]+=1
-		record(MOVES[m][0]+"石")
+		items.append({"type":"stone","move":STONE[k]})
 	if boss or rng.randf()<.09:
-		var id=stage*4+rng.randi_range(0,2)
-		give_item(id)
-		record(item_name(id))
+		items.append({"type":"gear","item":roll_item(stage*4+rng.randi_range(0,2))})
 	if boss and stage>=1 and rng.randf()<.35:
-		essence+=1
-		record("雷晶")
+		items.append({"type":"essence"})
+	return items
+
+func loot_name(drop):
+	match drop.type:
+		"pill": return "经验丹"
+		"mark": return NAMES[drop.unit.kind]+"印记"
+		"token": return TOKENS[drop.rank]+"令"
+		"stone": return MOVES[drop.move][0]+"石"
+		"gear": return item_name(drop.item.id)
+		"essence": return "雷晶"
+		_: return "灵币"
+
+func collect(drop):
+	match drop.type:
+		"coin":
+			coins+=drop.count
+			return
+		"pill": pills+=1
+		"mark": marks.append(drop.unit)
+		"token": tokens[drop.rank]+=1
+		"stone": stones[drop.move-12]+=1
+		"gear": store_item(drop.item)
+		"essence": essence+=1
+		_: return
+	record(loot_name(drop))
 
 func complete(health_ratio,seconds):
 	var first=stars[stage]==0

@@ -26,6 +26,9 @@ func run():
 	b.stage=0
 	game.action("seal")
 	await shot("seal")
+	game.action("discard")
+	await shot("discard")
+	game.action("back")
 	game.action("contract")
 	await shot("team")
 	await shot("boon")
@@ -36,6 +39,8 @@ func run():
 	b.rng.seed=143
 	b.team[0]=b.individual(3)
 	b.begin()
+	await shot("play","road")
+	b.spawn()
 	await shot("play","start")
 	b.act("flare",0)
 	for i in 14:
@@ -43,6 +48,7 @@ func run():
 	await shot("play","action")
 	await shot("pause")
 	b.begin()
+	b.spawn()
 	b.hero.x=b.foes[0].x-106
 	for i in 39:
 		b.tick(1.0/60,0,true)
@@ -51,10 +57,18 @@ func run():
 		b.tick(1.0/60,0,true)
 	await shot("play","pursuit")
 	for wave in 3:
+		if wave>0:
+			b.spawn()
 		for f in b.foes:
 			b.strike(f,9999,true)
-		for i in 5:
+		for i in 32:
 			b.tick(1.0/60,0,false)
+		if wave==2:
+			await shot("play","loot")
+		for item in b.ground.duplicate():
+			b.hero=Vector2(item.x-b.scroll_x,b.FLOOR_Y)
+			b.gather(.5)
+	b.finish_looting()
 	await shot("win")
 	game.who=1
 	await shot("team","pills")
@@ -62,6 +76,7 @@ func run():
 	await shot("team","fed")
 	b.equip(1,b.materials(0)[0])
 	await shot("gear")
+	await shot("supply")
 	await shot("index")
 	await shot("forge")
 	b.adopt(b.individual(6))
@@ -69,6 +84,7 @@ func run():
 	b.stage=2
 	b.begin()
 	b.ready=false
+	b.spawn()
 	b.energy=100
 	b.act("call",0)
 	for i in 14:
@@ -80,6 +96,13 @@ func run():
 	b.spawn()
 	b.ready=false
 	await shot("play","snowfield")
+	b.give_item(0)
+	b.give_item(4)
+	game.action("bag")
+	game.action("wear"+str(b.gear.size()-1))
+	await shot("gear","fieldbag")
+	game.action("supply")
+	await shot("supply","fielditems")
 	game.queue_free()
 	await process_frame
 	quit()

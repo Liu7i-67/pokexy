@@ -7,7 +7,8 @@ const GOLD = Color("ffdb80")
 const INK = Color("152337")
 const PAPER = Color("fff5d5")
 const KEYS = {KEY_J:"claw",KEY_K:"leap",KEY_SPACE:"leap",KEY_L:"dash",KEY_SHIFT:"dash",KEY_U:"flare",KEY_I:"call"}
-const LABELS = {"claw":"普攻","leap":"跳跃","dash":"闪避","flare":"炎弹","call":"召唤"}
+const Glyphs = preload("res://src/glyphs.gd")
+const ICON_SHEET = preload("res://art/treasures.png")
 var b = Battle.new()
 var textures := {}
 var sounds := {}
@@ -28,14 +29,21 @@ var joystick := Vector2.ZERO
 var controls := {}
 var buttons := {}
 var result_delay := 0.0
+var bag_return := ""
 
 func _ready():
 	for kind in b.KINDS:
 		if kind!="ember":
 			for suffix in ["_face","_motion"]:
 				textures[kind+suffix]=load("res://art/"+kind+suffix+".png")
-	for key in ["plaque","status","terrace","eaves","sigils","silk","aureole","seals","sword","armor","ring","jar","book","seal","pouch","star","realm","spring","snow","summit","koi","bell","crane","frost","bloom","volt","valley","gate","moon","garden","ember","portrait","poses","tails","bud","dusk","warden","icon","coin","leaf","dash","claw","leap","flare","call"]:
-		textures[key] = load("res://art/"+key+".png")
+	for key in ["plaque","status","terrace","eaves","silk","aureole","realm","spring","snow","summit","koi","bell","crane","frost","bloom","volt","valley","gate","moon","garden","ember","portrait","poses","tails","bud","dusk","warden","leaf"]:
+		textures[key]=load("res://art/"+key+".png")
+	for i in Glyphs.NAMES.size():
+		var tile=AtlasTexture.new()
+		tile.atlas=ICON_SHEET
+		tile.region=Rect2((i%10)*192,floori(i/10.0)*192,192,192)
+		tile.filter_clip=true
+		textures[Glyphs.NAMES[i]]=tile
 	for key in ["tap","hit","slash","roar","jump","fire","coin","hurt"]:
 		sounds[key] = load("res://sound/"+key+".wav")
 	for i in 10:
@@ -89,6 +97,10 @@ func layout():
 		var full = DisplayServer.screen_get_size()
 		if full.x>0 and safe.size.x>0:
 			inset = maxf(inset,maxf(safe.position.x,full.x-safe.end.x)*W/full.x)
+	b.scroll_x*=W/b.width
+	for drop in b.ground:
+		drop.x*=W/b.width
+		drop.origin.x*=W/b.width
 	b.hero.x *= W/b.width
 	for f in b.foes:
 		f.x *= W/b.width
@@ -144,7 +156,11 @@ func axis():
 func _input(event):
 	if event is InputEventKey and not event.echo:
 		if event.pressed:
-			if event.keycode in [KEY_ESCAPE,KEY_P]:
+			if event.keycode==KEY_B and (mode in ["play","pause","guide","world","gear","supply"] or bag_return!=""):
+				action("bag")
+			elif event.keycode==KEY_ENTER and mode=="play" and b.phase==b.Phase.LOOT:
+				action("leave_loot")
+			elif event.keycode in [KEY_ESCAPE,KEY_P]:
 				toggle_pause()
 			elif mode!="play":
 				if event.keycode in [KEY_ENTER,KEY_SPACE] and result_delay<=0:
@@ -188,7 +204,13 @@ func pointer(id,pos,down):
 		save_game()
 		mode="guide"
 		return
-	if pt.distance_to(Vector2(W-73-inset,68))<55:
+	if pt.distance_to(Vector2(W-177-inset,68))<51:
+		action("bag")
+		return
+	if b.phase==b.Phase.LOOT and Rect2(W-inset-262,191,228,94).has_point(pt):
+		action("leave_loot")
+		return
+	if pt.distance_to(Vector2(W-73-inset,68))<51:
 		sound("tap")
 		toggle_pause()
 		return
@@ -258,8 +280,8 @@ func xp_bar(u,at,w):
 	label(b.xp_text(u),at+Vector2(w*.5,12),19,PAPER,3)
 
 func battlefield(shake):
-	var cam=(b.hero.x/W-.5)*-92
-	var w=maxf(W+130,2100)
+	var cam=(b.hero.x/W-.5)*-80+(1.43-b.scroll_x/W)*140
+	var w=maxf(W+530,2100)
 	var tint=[Color.WHITE,Color("ffccaa"),Color("91b1ff"),Color("acffdf"),Color("bef0ff"),Color("ffadbf")][b.stage]
 	pic(b.SCENES[b.stage],Vector2(W/2+cam,405)+shake,Vector2(w,810))
 	draw_rect(Rect2(0,745,W,H),Color("101e33"))
@@ -271,7 +293,10 @@ func battlefield(shake):
 			transform(Vector2(x+cam*.26,0)+shake,0,Vector2(side,1))
 			pic("eaves",Vector2(175,230),Vector2(350,460),tint)
 		transform()
-	pic("terrace",Vector2(W/2+cam*.33,573)+shake,Vector2(w,480),tint)
+	var tile_x=-fposmod(b.scroll_x+(2100-W)*.5,2100.0)
+	while tile_x<W+12:
+		pic("terrace",Vector2(tile_x+1050,573)+shake,Vector2(2101,480),tint)
+		tile_x+=2100
 	for i in 27:
 		var x=fposmod(i*375.31-clock*(38+i)+55*sin(clock+i),W+80)-40
 		var y=fposmod(156*i+clock*(35+i),610)-80
@@ -285,11 +310,57 @@ func battlefield(shake):
 				disk(Vector2.ZERO,2+i%2,Color("fff5aa"))
 	transform()
 
+func loot_icon(drop):
+	match drop.type:
+		"mark": return portrait(drop.unit.kind)
+		"gear": return "gear"+str(drop.item.id)
+		"token": return "token"+str(drop.rank)
+		"stone": return "stone"+str(drop.move-12)
+		_: return drop.type
+
+func draw_loot():
+	var left=null
+	var right=null
+	for item in b.ground:
+		var x=item.x-b.scroll_x
+		if x<24:
+			if left==null or item.x>left.x:
+				left=item
+			continue
+		if x>W-24:
+			if right==null or item.x<right.x:
+				right=item
+			continue
+		var t=clampf(item.age/.32,0,1)
+		var ground=Vector2(x,b.FLOOR_Y-37-item.row*63)
+		var at=(item.origin-Vector2(b.scroll_x,0)).lerp(ground,t)
+		at.y-=sin(PI*t)*72+sin(item.age*5+x*.03)*5
+		var color=Color("ffce55") if item.type in ["coin","gear"] else Color("90ffff")
+		if item.row==0:
+			transform(ground+Vector2(0,37),0,Vector2(1,.23))
+			disk(Vector2.ZERO,32,Color(INK,.67),color,3)
+			transform()
+		var size_px=49 if item.type=="coin" else 65
+		draw_line(ground+Vector2(0,35),at-Vector2(0,40),Color(color,.32),6,true)
+		disk(at,size_px*.54,Color("27142fc1"),color,2)
+		pic(loot_icon(item),at,Vector2.ONE*size_px)
+		if item.type=="mark":
+			pic("seal",at+Vector2(20,19),Vector2.ONE*33)
+		if item.type=="coin":
+			label(str(item.count),at+Vector2(16,17),21,PAPER,4)
+	if b.phase!=b.Phase.FIGHT:
+		for side in [-1,1]:
+			var item=left if side<0 else right
+			if item!=null:
+				var at=Vector2(inset+65 if side<0 else W-inset-65,389)
+				pic(loot_icon(item),at,Vector2.ONE*48)
+				pic("prev" if side<0 else "next",at+Vector2(side*35,0),Vector2.ONE*36)
+
 func _draw():
 	draw_rect(Rect2(0,0,W,H),Color("10263b"))
 	transform()
 	buttons.clear()
-	if mode not in ["play","pause","win","loss","guide"]:
+	if mode not in ["play","pause","win","loss","guide","leave_prompt"] and bag_return=="":
 		draw_screen()
 		feedback()
 		return
@@ -327,6 +398,7 @@ func _draw():
 	for f in b.foes:
 		enemy(f,shake)
 	player(shake)
+	draw_loot()
 	for s in b.shots:
 		var point: Vector2 = s.p
 		if s.good:
@@ -348,10 +420,10 @@ func _draw():
 			disk(Vector2.ZERO,radius*.72,PAPER,GOLD,3)
 		transform()
 	for fx in b.effects:
-		if fx.kind not in ["mark","level","xp","notice"]:
+		if fx.kind not in ["pickup","level","xp","notice"]:
 			draw_effect(fx)
 	for fx in b.effects:
-		if fx.kind in ["mark","level","xp","notice"]:
+		if fx.kind in ["pickup","level","xp","notice"]:
 			draw_effect(fx)
 	hud()
 	if mode!="play":
@@ -377,11 +449,7 @@ func spell_shape(element,radius):
 	draw_polyline(pts,col.darkened(.3),2,true)
 
 func sigil(k,center,diameter):
-	if k==3:
-		pic("flare",center,Vector2.ONE*diameter)
-	else:
-		var source=Rect2(k%5*288,floori(k/5.0)*288,288,288)
-		draw_texture_rect_region(textures.sigils,Rect2(center-Vector2.ONE*diameter*.5,Vector2.ONE*diameter),source)
+	pic("move"+str(k),center,Vector2.ONE*diameter)
 
 func signature_fx(k,anchor,t):
 	# Keep the eye line readable and contain the demo within the right page.
@@ -508,7 +576,9 @@ func enemy(f,shake):
 	var el=b.ELEMENT[f.kind]
 	if not f.boss and f.state!="warn":
 		bar(pos+Vector2(-47,-h-12),94,15,float(f.hp)/f.max,Color("ec4646"),Color("ff9c70"))
-		label(b.form(f.unit)+el,pos+Vector2(-65,-h-4),21,Color(b.COLORS[el]),5)
+		pic("el"+el,pos+Vector2(-63,-h-4),Vector2.ONE*37)
+		if b.form(f.unit)!="":
+			label(b.form(f.unit),pos+Vector2(0,-h-31),21,GOLD)
 	elif f.boss:
 		bar(Vector2(W/2-232,104),464,32,float(f.hp)/f.max,Color("ad1c34"),Color("ff613e"))
 		for i in range(1,10):
@@ -611,8 +681,11 @@ func draw_effect(fx):
 			if fx.tag!="":
 				label(fx.tag,at-Vector2(0,37),24,Color(PAPER,fade),4,Color(INK,fade))
 			label(str(fx.data),at,43 if heavy else 32,Color(GOLD if heavy else PAPER,fade),6,Color(INK,fade))
-		"mark":
-			label(fx.data,Vector2(W-inset-190,144),25,Color(GOLD,fade),5,Color(INK,fade))
+		"pickup":
+			var dest=Vector2(W-inset-(384 if fx.data.type=="coin" else 177),68)
+			var at=pos.lerp(dest,1-pow(1-t,1.5))
+			at.y-=sin(PI*t)*50
+			pic(loot_icon(fx.data),at,Vector2.ONE*(68-t*30),Color(1,1,1,fade))
 		"xp":
 			var at=Vector2(inset+290,185-25*t)
 			var prefix="助战经验" if b.level==b.MAX_LEVEL else "经验"
@@ -643,10 +716,6 @@ func draw_effect(fx):
 			transform(pos,0,Vector2(1,.21))
 			draw_arc(Vector2.ZERO,32+t*(340 if fx.kind=="slam" else 89),0,TAU,60,Color(1,.9,.67,1-t),12,true)
 			transform()
-		"loot":
-			var at = pos.lerp(Vector2(W-295-inset,67),t*t)
-			pic("coin",at,Vector2(38,38))
-			label("+"+fx.data,at+Vector2(39,0),27,GOLD)
 		"notice":
 			label(fx.data,pos,30,Color(GOLD,fade),6,Color(INK,fade))
 		"burst":
@@ -676,12 +745,17 @@ func hud():
 	var center = W/2
 	pic("plaque",Vector2(center,57),Vector2(450,86))
 	label("%d - %d   "%[b.stage+1,b.wave+1]+b.CHAPTERS[b.stage],Vector2(center,56),29,PAPER,4)
-	box(Rect2(edge-324,40,173,58),Color("172b3beb"),Color("f3bf78"),3,29)
-	pic("coin",Vector2(edge-298,68),Vector2(55,55))
-	label(str(b.coins),Vector2(edge-221,68),32,GOLD,4)
-	disk(Vector2(edge-73,68),41,INK,GOLD,3)
-	for side in [-1,1]:
-		box(Rect2(edge-79+side*10,50,12,36),PAPER,Color.TRANSPARENT,0,4)
+	box(Rect2(edge-415,39,172,58),Color("27182ee8"),Color("f3bf78"),3,29)
+	pic("coin",Vector2(edge-384,68),Vector2.ONE*58)
+	label(str(b.coins),Vector2(edge-310,68),28,GOLD,4)
+	pic("backpack",Vector2(edge-177,68),Vector2.ONE*103)
+	pic("pause",Vector2(edge-73,68),Vector2.ONE*94)
+	if b.phase==b.Phase.ROAD:
+		pic("forward",Vector2(edge-126+sin(clock*5)*12,309),Vector2.ONE*111)
+	elif b.phase==b.Phase.LOOT:
+		box(Rect2(edge-262,191,228,94),Color("782324"),GOLD,3,21)
+		pic("finish",Vector2(edge-213,237),Vector2.ONE*83)
+		label("结算",Vector2(edge-116,237),30)
 	if b.combo>0 and b.chain>=2:
 		transform(Vector2(inset+124,242),-.11)
 		var punch=1.0+.2*clampf((b.combo-1.64)/.16,0,1)
@@ -698,10 +772,7 @@ func hud():
 	var knob = stick+joystick
 	if not touch.values().has("stick"):
 		knob.x += axis()*52
-	disk(knob+Vector2(0,6),54,Color("14202e94"))
-	disk(knob,53,Color("45667ade"),GOLD,4)
-	disk(knob,45,Color("27455ced"),Color("8bb0baca"),2)
-	draw_arc(knob,38,3.67,5.52,32,Color("b9e2e88c"),5,true)
+	pic("joystick",knob,Vector2.ONE*115,Color(1,1,1,.9))
 	for key in controls:
 		var c = controls[key]
 		var pt = Vector2(c.x,c.y)
@@ -709,17 +780,13 @@ func hud():
 		var charged=key=="call" and b.energy==100
 		if charged:
 			disk(pt,rad+7+sin(clock*7)*5,Color("ffb03466"),GOLD,4)
-		var native=key=="flare" and b.primary().move==b.primary().kind
-		if native:
-			sigil(b.primary().kind,pt,rad*2)
+		if key=="flare":
+			sigil(b.primary().move,pt,rad*2.18)
 		else:
-			pic(key,pt,Vector2.ONE*rad*2)
+			pic("rage" if charged else key,pt,Vector2.ONE*rad*2.18)
 		if key=="call" and b.energy>0:
 			draw_arc(pt,rad*.98,-PI/2,-PI/2+TAU*b.energy/100.0,60,GOLD,6,true)
-		if key=="flare" and not native and b.spell()[1]!="火":
-			disk(pt,rad*.58,Color("21384c"),Color(b.COLORS[b.spell()[1]]),3)
-			label(b.spell()[1],pt,38,Color(b.COLORS[b.spell()[1]]))
-		if key=="call" and b.partner>=0:
+		if key=="call" and b.partner>=0 and not charged:
 			pic(portrait(b.partner),pt,Vector2.ONE*rad*1.51)
 		var cd = b.cooldown.get(key,0.0)
 		if (key=="call" and b.partner<0 and not charged) or (key=="flare" and b.mp<b.cost()):
@@ -728,29 +795,42 @@ func hud():
 			disk(pt,rad*.81,Color("0d1831af"))
 			draw_arc(pt,rad*.76,-PI/2,-PI/2+TAU*(1-cd/b.REUSE[key]),56,GOLD,4,true)
 			label("%.1f"%cd,pt,30)
-		var caption=b.spell()[0] if key=="flare" else LABELS[key]
-		if key=="call":
-			caption="爆发" if b.partner<0 else ("合鸣" if charged else "召唤")
-		label(caption,pt+Vector2(0,rad*.78),26 if key=="claw" else 22,Color.WHITE,6)
-	if not b.ready:
-		label("%02d:%02d"%[int(b.now/60),int(b.now)%60],Vector2(center,705),27,GOLD)
+	if b.phase==b.Phase.ROAD:
+		var start=0.235 if b.wave==0 else b.arena_start()/W-1.22+.36
+		var progress=clampf(((b.hero.x+b.scroll_x)/W-start)/(b.arena_start()/W+.36-start),0,1)
+		bar(Vector2(center-164,707),328,18,progress,Color("1d9877"),Color("6effd7"))
+		pic(portrait(b.primary().kind),Vector2(center-164+progress*328,686),Vector2.ONE*66)
+		pic("boss" if b.wave==2 else "fight",Vector2(center+180,713),Vector2.ONE*83)
+		if b.ready:
+			label("向右前进",Vector2(center,761),25,GOLD)
+	elif b.phase==b.Phase.LOOT:
+		pic("pouch",Vector2(center-124,724),Vector2.ONE*75)
+		label("走近拾取   ×%d"%b.ground.size(),Vector2(center+28,723),26,PAPER)
+	else:
+		pic("time",Vector2(center-74,696),Vector2.ONE*38)
+		label("%02d:%02d"%[int(b.now/60),int(b.now)%60],Vector2(center+15,696),26,GOLD)
 		var ratio=b.frenzy/b.FRENZY_TIME if b.frenzy>0 else b.energy*.01
-		bar(Vector2(center-142,737),284,21,ratio,Color("d24417"),GOLD)
-		var hint="战意   %d%%"%b.energy
-		if b.frenzy>0:
-			hint="灵焰爆发   %.1f 秒"%b.frenzy
-		elif b.energy==100:
-			hint="点合鸣发动双灵合击" if b.partner>=0 else "点爆发强化攻击"
-		label(hint,Vector2(center,774),22,PAPER)
-	if b.ready:
-		label("长按普攻挑空小怪，跳起追击",Vector2(center,697),26,PAPER,6)
-		label("击败敌人得经验，首领必掉经验丹" if not b.trial else "试炼   ·   "+["破釜","踏风","同心"][b.blessing],Vector2(center,736),22,GOLD,4)
+		bar(Vector2(center-134,734),268,28,ratio,Color("d24417"),GOLD)
+		pic("rage",Vector2(center-150,748),Vector2.ONE*63)
+		label("%.1f s"%b.frenzy if b.frenzy>0 else "%d%%"%b.energy,Vector2(center,748),22,PAPER)
+
+func menu_icon(key,icon,area,active=true):
+	var size_px=minf(area.size.x,area.size.y)
+	pic(icon,area.get_center(),Vector2.ONE*size_px,Color.WHITE if active else Color("8778919c"))
+	if active:
+		buttons[key]=area
 
 func menu_button(key,txt,area:Rect2,active=true,bright=false,px=27):
-	var bg = Color("f4ab43") if bright else Color("29495e")
+	var glyph={"back":"close","prev":"prev","next":"next","discard":"trash"}.get(key,"")
+	if glyph!="":
+		menu_icon(key,glyph,area,active)
+		return
+	var bg = Color("b93b28") if bright else Color("323049")
 	if not active:
 		bg = Color("263545")
-	box(area,bg,GOLD if active else Color("506171"),3,18)
-	label(txt,area.get_center(),px,INK if bright else (PAPER if active else Color("95a7b5")),0)
+	box(area,bg,Color("eeb362") if active else Color("506171"),3,15)
+	if active:
+		box(area.grow(-7),Color.TRANSPARENT,Color("ee984a") if bright else Color("926948"),1,10)
+	label(txt,area.get_center(),px,PAPER if active else Color("95a7b5"),3 if active else 0)
 	if active:
 		buttons[key]=area
