@@ -120,13 +120,17 @@ func primary():
 func spell():
 	return MOVES[primary().move]
 
+func loadout_stats(unit,in_battle):
+	var result=stats(unit)
+	if in_battle and blessing==0:
+		result[3]=roundi(result[3]*1.35)
+		result[0]=roundi(result[0]*.75)
+	if in_battle and blessing==1:
+		result[2]=roundi(result[2]*1.17)
+	return result
+
 func refresh_stats():
-	attributes=stats(primary())
-	if blessing==0:
-		attributes[3]=roundi(attributes[3]*1.35)
-		attributes[0]=roundi(attributes[0]*.75)
-	if blessing==1:
-		attributes[2]=roundi(attributes[2]*1.17)
+	attributes=loadout_stats(primary(),true)
 	max_hp=attributes[0]
 	max_mp=attributes[1]
 
@@ -291,7 +295,9 @@ func special(u,ally=false):
 		var extra=(a[1]+a[2]*.1+a[4]*2)*.10+(a[0]*.18 if blessing==2 else 0)
 		var power=roundi(skill[2]*.9+a[3]+extra)
 		for f in foes:
-			strike(f,power,true,skill[1])
+			if f.hp>0:
+				effect(foe_center(f),"impact",.46,skill[1])
+				strike(f,power,true,skill[1])
 
 func effect(pos: Vector2, kind: String, duration: float, data = "", angle = 0.0, tag = ""):
 	# Group simultaneous rewards and hits so a full-screen attack stays legible.
@@ -341,10 +347,11 @@ func fire_forward(axis,basic):
 	else:
 		var move=spell()
 		var chain_power=roundi(stats(u)[3]*.78) if move[3]=="chain" else 0
+		effect(origin,"cast",.33,move[1],face)
 		for angle in ([-.29,0.0,.29] if move[3]=="fan" else [0.0]):
 			shots.append({"p":origin,"v":dir.rotated(angle)*915,"start_x":hero.x,"face":face,
 				"good":true,"hits":[],"life":2.6,"element":move[1],"power":int(move[2]+attributes[3]*.81),
-				"chain_power":chain_power})
+				"chain_power":chain_power,"center":angle==0.0,"returning":false})
 		if not chain_power:
 			special(u)
 	cue.emit("fire")
@@ -460,7 +467,7 @@ func strike(f: Dictionary, amount: int, strong: bool, elem=""):
 	mp = minf(max_mp,mp+4)
 	f.hurt = 0.18
 	f.push = signf(f.x-hero.x) * (420 if strong else 135) if not f.boss else 0
-	var pos = Vector2(f.x,f.y-(124 if f.boss else 68))
+	var pos = foe_center(f)
 	effect(pos,"spark",0.26)
 	var tag=("克制" if mult>1 else "抵抗") if strong and mult!=1 else ""
 	effect(pos-Vector2(0,83),"damage",.62 if strong else .55,amount,wave*10+f.seed,tag)
@@ -579,8 +586,68 @@ func hurt(amount:int, elem="", attack=19):
 		ended = true
 		settled.emit(false)
 
+func foe_center(f):
+	return Vector2(f.x,f.y-(124 if f.boss else 68))
+
+func skill_hit(s,f):
+	var at=foe_center(f)
+	var first=s.hits.is_empty()
+	s.hits.append(f.seed)
+	effect(at,"impact",.46,s.element)
+	strike(f,s.power,true,s.element)
+	if relic(4):
+		slow=maxf(slow,1.0)
+	match s.element:
+		"雷":
+			if first:
+				for other in foes:
+					if other.hp<=0:
+						continue
+					if other!=f:
+						effect(at,"arc",.33,foe_center(other)-at)
+					strike(other,s.chain_power,true,s.element)
+		"火":
+			if first and s.center:
+				effect(at,"nova",.43)
+				for other in foes:
+					if other.hp>0 and foe_center(other).distance_to(at)<=175:
+						strike(other,roundi(s.power*.25),true,s.element)
+		"水":
+			if first:
+				var gain_mp=mini(8,max_mp-int(mp))
+				mp=minf(max_mp,mp+8)
+				if gain_mp>0:
+					effect(hero-Vector2(0,139),"label",.65,"法力 +%d"%gain_mp)
+		"土":
+			if f.hp>0 and not f.boss and not f.flying:
+				f.lift=1.0
+				f.air_v=-630.0
+				f.state="rest"
+				f.timer=.25
+		"冰","木":
+			if f.hp>0 and not f.boss:
+				f.bind=.65 if s.element=="冰" else .85
+				f.bound_by=s.element
+				f.push=0.0
+		"金":
+			if f.hp>0:
+				f.sword_delay=.34
+				f.sword_power=roundi(s.power*.4)
+
 func update_foe(f: Dictionary, dt: float):
 	f.hurt = maxf(0,f.hurt-dt)
+	if f.get("sword_delay",0)>0:
+		f.sword_delay-=dt
+		if f.sword_delay<=0:
+			effect(foe_center(f),"impact",.4,"金")
+			strike(f,f.sword_power,true,"金")
+			if f.hp<=0:
+				return
+	if f.get("bind",0)>0:
+		f.bind-=dt
+		return
+	if slow>0:
+		dt*=.45
 	if f.lift>0:
 		f.air_v+=1800*dt
 		f.lift=maxf(0,f.lift-f.air_v*dt)
@@ -757,13 +824,16 @@ func tick(dt: float, axis: float, attacking: bool):
 		elif s.good:
 			for f in foes:
 				if f.hp>0 and not s.hits.has(f.seed) and shot_distance(s,f) < (140 if f.boss else 96):
-					if s.chain_power>0 and s.hits.is_empty():
-						for other in foes:
-							strike(other,s.chain_power,true,s.element)
-					strike(f,s.power,true,s.element)
-					if relic(4):
-						slow=maxf(slow,1.0)
-					s.hits.append(f.seed)
+					skill_hit(s,f)
+			# The middle wind blade turns once and can strike each foe again.
+			if s.element=="风" and s.center and not s.returning and (s.p.x<=20 or s.p.x>=width-20):
+				s.p.x=clampf(s.p.x,0,width)
+				s.returning=true
+				s.hits.clear()
+				s.face*=-1
+				s.v=-s.v
+				s.power=roundi(s.power*.45)
+				s.life=width/915.0+.1
 		elif s.p.distance_to(hero-Vector2(0,73)) < 67:
 			hurt(11,s.element,s.power)
 			s.life = 0
@@ -772,9 +842,9 @@ func tick(dt: float, axis: float, attacking: bool):
 		if s.life<=0 or s.p.x < -60 or s.p.x > width+60:
 			shots.erase(s)
 	for f in foes.duplicate():
-		if f.hp <= 0:
+		if f.hp>0:
+			update_foe(f,dt)
+		if f.hp<=0:
 			foes.erase(f)
-		else:
-			update_foe(f,dt*.45 if slow>0 else dt)
 	if phase==Phase.FIGHT and foes.is_empty() and not ended:
 		clear_arena()

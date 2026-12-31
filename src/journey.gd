@@ -60,6 +60,11 @@ const SUFFIX = ["刃","甲","佩"]
 const RELICS = ["枫火葫芦","云霞履","月影镜","碧波珠","霜华扇","天雷鼓"]
 const TRAITS = ["每 6 秒回复 8% 生命","闪避冷却缩短 30%","每波开始获得 2 秒护盾","战技只消耗 15 法力","战技命中减速敌群","战意积累提高 50%"]
 const GEAR_STAT = [3,4,0,1]
+# Indexed like STAT. Relic growth is stored in tenths to survive save round trips.
+const ASPECT = ["火","水","木","金","土"]
+const AFFIX_LOW = [5,4,6,1,1]
+const AFFIX_HIGH = [12,10,15,3,3]
+const ASPECT_SCALE = [.55,.45,.65,.12,.12]
 # name, element, base damage, effect. Keep saved move IDs stable. 10..11 level, 12..19 stone, others signature.
 const MOVES = [
 	["萌芽","木",38,"heal"],["电弧","雷",51,"chain"],["山镇","土",42,"guard"],
@@ -72,6 +77,7 @@ const MOVES = [
 	["断枝","金",61,"bolt"],["甘露","水",42,"heal"],["春曲","木",47,"heal"],
 	["凝霜","冰",50,"slow"],["流霞","火",40,"fan"],["震鼓","雷",58,"chain"],["沙垒","土",48,"guard"]]
 const EFFECT = {"heal":"回复生命","chain":"连锁伤害","guard":"短暂无敌","bolt":"穿透重击","fan":"三向齐射","slow":"减速敌群"}
+const IMPACT = {"火":"首击爆燃","雷":"引雷连锁","风":"中刃折返","土":"岩柱挑空","冰":"冰封小怪","金":"飞剑追击","木":"藤蔓定身","水":"命中回蓝"}
 const STONE = [12,13,14,15,16,17,18,19,12,13,
 	15,14,18,17,16,12,19,15,13,14]
 const MAX_LEVEL = 99
@@ -183,6 +189,10 @@ func restore(data:Dictionary) -> bool:
 		if not u.has("luck"):
 			u.luck=rng.randi_range(0,MAX_LUCK)
 			migrated=true
+	for item in gear:
+		if item.owner!=-2 and not item.has("affixes") and not item.has("aspects"):
+			roll_extras(item)
+			migrated=true
 	# Both the roster and unclaimed marks from earlier saves lack XP.
 	for u in team+marks:
 		u.lv=clampi(u.lv,1,MAX_LEVEL)
@@ -209,8 +219,8 @@ func stats(unit) -> Array:
 		if unit.bless==i:
 			v*=1.5
 		for idx in unit.worn:
-			if idx>=0 and GEAR_STAT[gear[idx].id%4]==i:
-				v+=gear[idx].value
+			if idx>=0:
+				v+=item_stat(gear[idx],i)
 		scores.append(roundi(v))
 	return scores
 
@@ -318,7 +328,43 @@ func span(id):
 
 func roll_item(id):
 	var limits=span(id)
-	return {"id":id,"value":rng.randi_range(limits[0],limits[1]),"owner":-1}
+	var item={"id":id,"value":rng.randi_range(limits[0],limits[1]),"owner":-1}
+	roll_extras(item)
+	return item
+
+func roll_extras(item):
+	var pool=range(STAT.size())
+	if item.id%4==3:
+		item.growth=rng.randi_range(10,20)
+		item.aspects=[pool.pop_at(rng.randi_range(0,4))]
+		if rng.randf()<.20:
+			item.aspects.append(pool[rng.randi_range(0,3)])
+		return
+	pool.erase(GEAR_STAT[item.id%4])
+	var roll=rng.randf()
+	var count=3 if roll<.05 else (2 if roll<.30 else 1)
+	item.affixes={}
+	for n in count:
+		var i=pool.pop_at(rng.randi_range(0,pool.size()-1))
+		item.affixes[i]=rng.randi_range(AFFIX_LOW[i],AFFIX_HIGH[i])
+
+func extra_stat(item,i):
+	if item.id%4==3:
+		if i in item.aspects:
+			return roundi(item.value*item.growth*.1*ASPECT_SCALE[i])
+		return 0
+	return item.affixes.get(i,0)
+
+func item_stat(item,i):
+	return (item.value if GEAR_STAT[item.id%4]==i else 0)+extra_stat(item,i)
+
+func item_summary(item):
+	var extras=[]
+	for i in STAT.size():
+		var amount=extra_stat(item,i)
+		if amount:
+			extras.append((ASPECT[i]+"·" if item.id%4==3 else "")+STAT[i]+" +"+str(amount))
+	return "   ".join(extras)
 
 func give_item(id):
 	return store_item(roll_item(id))
@@ -381,7 +427,10 @@ func materials(region):
 	for slot in 3:
 		var best=-1
 		for i in gear.size():
-			if gear[i].id==region*4+slot and gear[i].owner==-1 and (best<0 or gear[i].value<gear[best].value):
+			var item=gear[i]
+			if item.id!=region*4+slot or item.owner!=-1:
+				continue
+			if best<0 or item.value<gear[best].value or (item.value==gear[best].value and item.affixes.size()<gear[best].affixes.size()):
 				best=i
 		result.append(best)
 	return result

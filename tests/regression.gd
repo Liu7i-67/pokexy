@@ -302,7 +302,7 @@ func field_controls(scene):
 	scene._input(key)
 	scene.action("wear"+str(idx))
 	scene.action("back")
-	check(scene.mode=="play" and b.attributes[3]==attack,"B opens bag and unequip")
+	check(scene.mode=="play" and b.attributes[3]==attack+b.extra_stat(b.gear[item],3),"B opens bag and unequip, accessory bonuses remain")
 	scene.toggle_pause()
 	scene.action("bag")
 	scene.toggle_pause()

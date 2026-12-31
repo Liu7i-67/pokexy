@@ -31,6 +31,23 @@ func readable(data:Dictionary) -> bool:
 	for item in data.get("gear",[]):
 		if not item is Dictionary or not item.get("id") is int or not item.get("value") is int:
 			return false
+		if item.id<0 or item.id>=Journey.SETS.size()*4 or not item.get("owner") is int:
+			return false
+		if item.has("aspects") or item.has("affixes"):
+			if item.id%4==3:
+				if not item.get("aspects") is Array or not item.get("growth") is int or item.growth<10 or item.growth>20:
+					return false
+				if item.aspects.size() not in [1,2]:
+					return false
+				for i in item.aspects:
+					if i not in range(5) or item.aspects.count(i)>1:
+						return false
+			else:
+				if not item.get("affixes") is Dictionary or item.affixes.size() not in [1,2,3]:
+					return false
+				for i in item.affixes:
+					if i not in range(5) or not item.affixes[i] is int or i==Journey.GEAR_STAT[item.id%4]:
+						return false
 	for u in data.team+data.get("marks",[]):
 		if not u is Dictionary or not u.has_all(["kind","lv","iv","hidden","boost","bless","worn","move"]):
 			return false

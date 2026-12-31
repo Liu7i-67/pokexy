@@ -1,5 +1,6 @@
 extends Control
 
+const SpellFX = preload("res://src/spell_fx.gd")
 const Battle = preload("res://src/battle.gd")
 const FONT = preload("res://art/ZCOOLKuaiLe-Regular.ttf")
 const GOLD = Color("ffdb80")
@@ -395,7 +396,6 @@ func _draw():
 			var left = f.x-length/2 if wide else f.x+minf(0,f.dir*length)
 			if not f.ranged:
 				box(Rect2(left,493,length,22),Color("f3422ac6"),Color("ffdd81"),2,10)
-			label("!",Vector2(f.x,maxf(170,f.y-(249 if f.boss else 151)*f.unit.scale)),46,Color("ff4a31"),8,Color("fff0ae"))
 	for fx in b.effects:
 		if fx.kind=="ghost":
 			draw_hero(fx.p,fx.angle,15,Color(1,.68,.3,fx.ttl*2.4))
@@ -417,25 +417,27 @@ func _draw():
 			spell_shape(s.element,21)
 			transform()
 			continue
-		if not s.good and s.has("muzzle"):
+		if s.good:
+			SpellFX.projectile(self,point,s.element,s.v.angle(),b.now,1.0 if s.center else .67)
+			continue
+		if s.has("muzzle"):
 			var age=4.5-s.life
 			point=(s.muzzle+s.v*age*.4).lerp(s.p,smoothstep(.02,.24,age))
 		transform(point,s.v.angle())
-		var color = Color(b.COLORS[s.element]) if s.good else Color("cf376c")
-		var radius = (29 if b.primary().kind==3 else 21) if s.good else 19
-		for i in range(7 if s.good and b.primary().kind==3 else 4,-1,-1):
-			disk(Vector2(-i*radius*0.45,0),radius*(1-i*.1),Color(color,1-i*.12))
-		if s.good and b.primary().kind!=3:
-			spell_shape(s.element,radius)
-		else:
-			disk(Vector2.ZERO,radius*.72,PAPER,GOLD,3)
+		for i in range(4,-1,-1):
+			disk(Vector2(-i*8.55,0),19*(1-i*.1),Color("cf376c",1-i*.12))
+		disk(Vector2.ZERO,13.68,PAPER,GOLD,3)
 		transform()
 	for fx in b.effects:
-		if fx.kind not in ["pickup","level","xp","notice"]:
+		if fx.kind not in ["damage","pickup","level","xp","notice"]:
 			draw_effect(fx)
 	for fx in b.effects:
-		if fx.kind in ["pickup","level","xp","notice"]:
+		if fx.kind in ["damage","pickup","level","xp","notice"]:
 			draw_effect(fx)
+	# Keep attack warnings legible over elemental casts and damage numbers.
+	for f in b.foes:
+		if f.state=="warn":
+			label("!",Vector2(f.x,maxf(170,f.y-(249 if f.boss else 151)*f.unit.scale)),46,Color("ff4a31"),8,Color("fff0ae"))
 	hud()
 	if mode!="play":
 		draw_screen()
@@ -468,11 +470,12 @@ func signature_fx(k,anchor,t):
 	var bright=Color(PAPER,1-t)
 	var center=anchor+Vector2(0,-124)
 	var tip=b.emission(k,anchor,1,252)
-	if k==3:
-		var at=anchor+Vector2(195+t*62,-88)
-		disk(at,30,col,bright,4)
-		disk(at,16,bright)
-	elif k in [0,8]:
+	var muzzle=anchor+Vector2(163,-88) if k==3 else tip
+	if t<.8:
+		SpellFX.projectile(self,muzzle+Vector2(71*t,0),b.ELEMENT[k],0,t,.60)
+	else:
+		SpellFX.impact(self,muzzle+Vector2(58,0),b.ELEMENT[k],(t-.8)*5,true)
+	if k in [0,8]:
 		for i in range(9 if k==8 else 6):
 			var a=TAU*i/(9 if k==8 else 6)+t*1.9
 			var at=center+Vector2(cos(a)*145,sin(a)*99)*(.87+.42*t)
@@ -639,6 +642,7 @@ func enemy(f,shake):
 		pos.x+=sin(f.hurt*64)*6
 	var tint=Color(1.8,1.35,1.35) if f.hurt>.11 else (Color("83d7ff") if b.slow>0 else Color.WHITE)
 	pose(f.kind,pos,h,f.dir,frame,tint)
+	SpellFX.status(self,f,b.foe_center(f)+shake)
 	var el=b.ELEMENT[f.kind]
 	if not f.boss and f.state!="warn":
 		bar(pos+Vector2(-47,-h-12),94,15,float(f.hp)/f.max,Color("ec4646"),Color("ff9c70"))
@@ -804,6 +808,13 @@ func draw_effect(fx):
 	var pos = fx.p
 	var fade = minf(1,fx.ttl*5)
 	match fx.kind:
+		"cast": SpellFX.seal(self,pos,fx.data,t)
+		"arc": SpellFX.arc_bolt(self,pos,pos+fx.data,t)
+		"impact": SpellFX.impact(self,pos,fx.data,t)
+		"nova":
+			var r=35+140*(1-pow(1-t,3))
+			disk(pos,r,Color(1,.26,.05,.19*(1-t)),Color("ff9132",1-t),11)
+			draw_arc(pos,r*.95,0,TAU,60,Color(PAPER,1-t),3,true)
 		"damage":
 			var heavy=fx.duration>.6
 			var at=pos+Vector2(33*sin(fx.angle+1)*t,-90*t)
