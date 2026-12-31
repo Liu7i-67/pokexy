@@ -9,6 +9,37 @@ func path(number:int) -> String:
 	# Slot one keeps the original file, including its pre-0.3 backup.
 	return directory.path_join("journey.cfg" if number==1 else "journey_%d.cfg"%number)
 
+const Battle=preload("res://src/battle.gd")
+
+func valid_run(run):
+	if not run is Dictionary or not run.has_all(Battle.VOID_KEYS) or not run.has_all(["width","foes","shots","traps"]):
+		return false
+	if not run.wave is int or run.wave<0 or not run.hero is Vector2 or not run.cooldown is Dictionary:
+		return false
+	if not (run.width is float or run.width is int) or run.width<=0 or not run.hp is int or run.hp<1:
+		return false
+	var r=run.rift
+	if not r is Dictionary or not r.has_all(["choices","cards","lost","items","dust","new_team"]):
+		return false
+	if not r.cards is Array or r.cards.size()!=Battle.CARDS.size() or not r.choices is Array:
+		return false
+	for n in r.cards:
+		if not n is int or n<0:
+			return false
+	for key in ["foes","shots","traps"]:
+		if not run[key] is Array or run[key].any(func(v): return not v is Dictionary):
+			return false
+	match run.phase:
+		Battle.Phase.CHOICE:
+			if not r.get("prize") is Dictionary or not r.prize.has_all(["id","affixes","value","void","owner"]) or not r.has("drop"):
+				return false
+			return r.choices.size()==2 and r.choices.all(func(i): return i in range(Battle.CARDS.size()))
+		Battle.Phase.GATE:
+			return run.wave>0 and run.wave%5==0
+		Battle.Phase.FIGHT:
+			return not run.foes.is_empty()
+	return false
+
 func readable(data:Dictionary) -> bool:
 	for key in ["leader","assist","stage","unlocked","level","coins","pills","partner","collected"]:
 		if not data.get(key,0) is int:
@@ -17,6 +48,17 @@ func readable(data:Dictionary) -> bool:
 		return false
 	if not data.has("team"):
 		return data.get("level") is int
+	if data.has("run") and not valid_run(data.run):
+		return false
+	for key in ["stardust","void_best"]:
+		if not data.get(key,0) is int or data.get(key,0)<0:
+			return false
+	if data.has("star_ranks"):
+		if not data.star_ranks is Array or data.star_ranks.size()!=5:
+			return false
+		for rank in data.star_ranks:
+			if not rank is int or rank<0 or rank>Journey.STAR_CAP:
+				return false
 	if not data.team is Array or data.team.is_empty():
 		return false
 	for key in ["marks","gear","tokens","stones","seen","catalog"]:
@@ -32,6 +74,10 @@ func readable(data:Dictionary) -> bool:
 		if not item is Dictionary or not item.get("id") is int or not item.get("value") is int:
 			return false
 		if item.id<0 or item.id>=Journey.SETS.size()*4 or not item.get("owner") is int:
+			return false
+		if item.has("void") and (item.id not in [20,21,22] or not item.has("affixes")):
+			return false
+		if item.has("rare") and (not item.has("void") or item.rare not in range(5)):
 			return false
 		if item.has("aspects") or item.has("affixes"):
 			if item.id%4==3:

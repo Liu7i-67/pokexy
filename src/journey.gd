@@ -93,7 +93,15 @@ const PRIZES = [
 	{"type":"token","name":"地令","icon":"token3","weight":8,"rank":3},
 	{"type":"token","name":"天令","icon":"token4","weight":2,"rank":4}]
 const PILL_XP = 90
-const SAVE_KEYS = ["pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","coins","stage","unlocked","cleared","essence","wins"]
+const STAR_NAMES = ["长生","灵泉","掠影","破军","玄甲"]
+const STAR_STEP = [24,10,8,4,3]
+const STAR_CAP = 12
+const RARE = ["不灭","澄明","追风","弑星","磐石"]
+const VOID_NAMES = ["裂空刃","夜幕甲","星涡佩"]
+var stardust := 0
+var star_ranks := [0,0,0,0,0]
+var void_best := 0
+const SAVE_KEYS = ["stardust","star_ranks","void_best","pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","coins","stage","unlocked","cleared","essence","wins"]
 var rng = RandomNumberGenerator.new()
 var coins := 0
 var pills := 0
@@ -159,6 +167,43 @@ func adopt(unit):
 	if team.size()>1 and assist<0:
 		assist=team.size()-1
 
+# Resolve all old indices together so a double loss cannot remove a substitute.
+func remove_units(indices:Array) -> bool:
+	var survivors=[]
+	var remap={-1:-1}
+	for i in team.size():
+		remap[i]=-1
+		if i not in indices:
+			remap[i]=survivors.size()
+			survivors.append(team[i])
+	if survivors.size()==team.size():
+		return false
+	for item in gear:
+		if item.owner>=0:
+			item.owner=remap.get(item.owner,-1)
+	team=survivors
+	leader=remap[leader]
+	assist=remap[assist]
+	if leader<0:
+		leader=maxi(0,assist)
+		assist=-1
+	if team.is_empty():
+		adopt(individual(3))
+	return true
+
+func release_unit(index:int) -> bool:
+	return team.size()>1 and remove_units([index])
+
+func star_cost(i:int) -> int:
+	return 5+star_ranks[i]*3
+
+func upgrade_star(i:int) -> bool:
+	if i<0 or i>=5 or star_ranks[i]>=STAR_CAP or stardust<star_cost(i):
+		return false
+	stardust-=star_cost(i)
+	star_ranks[i]+=1
+	return true
+
 func export_data() -> Dictionary:
 	var data={}
 	for key in SAVE_KEYS:
@@ -206,7 +251,7 @@ func talent(unit):
 	var n=int(unit.hidden)
 	return ("隐 · " if unit.hidden else "")+TALENT[unit.kind][n]+"   "+STAT[GIFT[unit.kind][n]]+(" +25%" if n else " +10%")
 
-func stats(unit) -> Array:
+func stats(unit,owned=true) -> Array:
 	var scores=[]
 	var boost=GIFT[unit.kind][int(unit.hidden)]
 	for i in 5:
@@ -221,6 +266,8 @@ func stats(unit) -> Array:
 		for idx in unit.worn:
 			if idx>=0:
 				v+=item_stat(gear[idx],i)
+		if owned:
+			v+=STAR_STEP[i]*star_ranks[i]
 		scores.append(roundi(v))
 	return scores
 
@@ -332,6 +379,29 @@ func roll_item(id):
 	roll_extras(item)
 	return item
 
+func gear_name(item):
+	if item.has("void"):
+		return (RARE[item.rare]+"·" if item.has("rare") else "")+VOID_NAMES[item.id%4]
+	return item_name(item.id)
+
+func gear_cap(item):
+	return span(item.id)[1]*(2 if item.has("void") else 1)
+
+func roll_void_item(depth:int):
+	var id=20+rng.randi_range(0,2)
+	var item=roll_item(id)
+	item["void"]=true
+	item.value=roundi(span(id)[1]*(1.40+minf(.40,depth*.01)))+rng.randi_range(0,2)
+	var pool=range(5)
+	pool.erase(GEAR_STAT[id%4])
+	item.affixes.clear()
+	for n in 3:
+		var i=pool.pop_at(rng.randi_range(0,pool.size()-1))
+		item.affixes[i]=rng.randi_range(AFFIX_HIGH[i],AFFIX_HIGH[i]*2)
+	if depth%5==0 or rng.randf()<.25:
+		item.rare=rng.randi_range(0,4)
+	return item
+
 func roll_extras(item):
 	var pool=range(STAT.size())
 	if item.id%4==3:
@@ -353,7 +423,7 @@ func extra_stat(item,i):
 		if i in item.aspects:
 			return roundi(item.value*item.growth*.1*ASPECT_SCALE[i])
 		return 0
-	return item.affixes.get(i,0)
+	return item.affixes.get(i,0)+(STAR_STEP[i]*3 if item.get("rare",-1)==i else 0)
 
 func item_stat(item,i):
 	return (item.value if GEAR_STAT[item.id%4]==i else 0)+extra_stat(item,i)
@@ -416,7 +486,7 @@ func temper(who,slot):
 		return false
 	var item=gear[idx]
 	var cost=temper_cost(item)
-	if coins<cost or item.value>=span(item.id)[1]:
+	if coins<cost or item.value>=gear_cap(item):
 		return false
 	coins-=cost
 	item.value+=1
@@ -428,7 +498,7 @@ func materials(region):
 		var best=-1
 		for i in gear.size():
 			var item=gear[i]
-			if item.id!=region*4+slot or item.owner!=-1:
+			if item.has("void") or item.id!=region*4+slot or item.owner!=-1:
 				continue
 			if best<0 or item.value<gear[best].value or (item.value==gear[best].value and item.affixes.size()<gear[best].affixes.size()):
 				best=i

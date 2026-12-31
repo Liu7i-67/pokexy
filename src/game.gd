@@ -6,7 +6,7 @@ const FONT = preload("res://art/ZCOOLKuaiLe-Regular.ttf")
 const GOLD = Color("ffdb80")
 const INK = Color("152337")
 const PAPER = Color("fff5d5")
-const KEYS = {KEY_J:"claw",KEY_K:"leap",KEY_SPACE:"leap",KEY_L:"dash",KEY_SHIFT:"dash",KEY_U:"flare",KEY_I:"call"}
+const KEYS = {KEY_J:"claw",KEY_K:"leap",KEY_SPACE:"leap",KEY_L:"dash",KEY_SHIFT:"dash",KEY_U:"flare",KEY_I:"call",KEY_Q:"swap"}
 const Glyphs = preload("res://src/glyphs.gd")
 const ICON_SHEET = preload("res://art/treasures.png")
 var saves=preload("res://src/save_slots.gd").new()
@@ -44,7 +44,7 @@ func _ready():
 		if kind!="ember":
 			for suffix in ["","_face"]:
 				textures[kind+suffix]=load("res://art/"+kind+suffix+".png")
-	for key in ["plaque","status","terrace","eaves","silk","aureole","sea","realm","spring","snow","summit","tower","valley","gate","moon","garden","ember","portrait","poses","tails","leaf"]:
+	for key in ["plaque","status","terrace","eaves","silk","aureole","sea","realm","spring","snow","summit","tower","void","valley","gate","moon","garden","ember","portrait","poses","tails","leaf"]:
 		textures[key]=load("res://art/"+key+".png")
 	for i in Glyphs.NAMES.size():
 		var tile=AtlasTexture.new()
@@ -73,7 +73,18 @@ func activate(battle,number,muted):
 	b.width=W
 	b.cue.connect(sound)
 	b.settled.connect(finish)
+	b.intermission.connect(show_choices)
 	b.begin()
+
+func show_choices():
+	mode="choices"
+	clear_input()
+	buttons.clear()
+	result_delay=.28
+	save_game()
+
+func swap_button():
+	return Rect2(inset+37,146,201,72)
 
 func save_game() -> bool:
 	if readonly or active_slot==0:
@@ -200,6 +211,9 @@ func pointer(id,pos,down):
 					action(key)
 					return
 		return
+	if b.assist>=0 and swap_button().has_point(pt):
+		b.act("swap",axis())
+		return
 	if pt.distance_to(Vector2(inset+88,76))<68:
 		sound("tap")
 		clear_input()
@@ -285,12 +299,20 @@ func battlefield(shake):
 	var cam=(b.hero.x/W-.5)*-80+(1.43-b.scroll_x/W)*140
 	var w=maxf(W+530,2100)
 	var tint=[Color.WHITE,Color("ffccaa"),Color("91b1ff"),Color("acffdf"),Color("bef0ff"),Color("ffadbf")][b.stage]
-	if b.tower:
+	if b.tower or b.in_void():
 		tint=Color("c6c7ff")
 		cam=(b.hero.x/W-.5)*-80
-	pic("tower" if b.tower else b.SCENES[b.stage],Vector2(W/2+cam,405)+shake,Vector2(w,810))
+	if b.in_void():
+		tint=Color("ae93ff")
+	pic("void" if b.in_void() else "tower" if b.tower else b.SCENES[b.stage],Vector2(W/2+cam,405)+shake,Vector2(w,810))
 	draw_rect(Rect2(0,745,W,H),Color("101e33"))
-	if not b.tower and b.stage==0:
+	if b.in_void():
+		var center=Vector2(W/2+cam,247)+shake
+		for i in 12:
+			var a=i*TAU/12+clock*.16
+			draw_arc(center,181,a,a+.30,16,Color("93edff88"),2,true)
+			disk(center+Vector2.RIGHT.rotated(a)*181,3,GOLD)
+	elif not b.tower and b.stage==0:
 		pic("garden",Vector2(W/2+cam*.33,359)+shake,Vector2(w,810))
 	else:
 		for side in [-1,1]:
@@ -306,7 +328,11 @@ func battlefield(shake):
 		var x=fposmod(i*375.31-clock*(38+i)+55*sin(clock+i),W+80)-40
 		var y=fposmod(156*i+clock*(35+i),610)-80
 		transform(Vector2(x,y),i+clock*1.9)
-		match -1 if b.tower else b.stage:
+		match -2 if b.in_void() else (-1 if b.tower else b.stage):
+			-2:
+				disk(Vector2.ZERO,8,Color("80aeff47"))
+				draw_line(Vector2(-5,0),Vector2(5,0),PAPER,2)
+				draw_line(Vector2(0,-8),Vector2(0,8),Color("b3ffff"),2)
 			0,1: pic("leaf",Vector2.ZERO,Vector2(11+i%5*4,9+i%5*3),Color(1,1,1,.87))
 			3: draw_colored_polygon(PackedVector2Array([Vector2(-13,0),Vector2(1,-4),Vector2(12,0),Vector2(1,2)]),Color("9dce56"))
 			4: disk(Vector2.ZERO,2+i%4,Color("ffffffd8"))
@@ -884,10 +910,13 @@ func hud():
 	pic(portrait(b.primary().kind),Vector2(left,82),Vector2(118,118))
 	var center = W/2
 	pic("plaque",Vector2(center,57),Vector2(450,86))
-	var location="通天塔  ·  第 %d 层"%(b.wave+1) if b.tower else "%d - %d   "%[b.stage+1,b.wave+1]+b.CHAPTERS[b.stage]
+	var location="混沌虚空  ·  第 %d 波"%(b.wave+1) if b.in_void() else "通天塔  ·  第 %d 层"%(b.wave+1) if b.tower else "%d - %d   "%[b.stage+1,b.wave+1]+b.CHAPTERS[b.stage]
 	label(location,Vector2(center,56),29,PAPER,4)
 	box(Rect2(edge-415,39,172,58),Color("27182ee8"),Color("f3bf78"),3,29)
-	if b.tower:
+	if b.in_void():
+		pic("star",Vector2(edge-381,68),Vector2.ONE*47)
+		label("星痕 +%d"%b.rift.dust,Vector2(edge-304,68),23,GOLD)
+	elif b.tower:
 		label("经验 +%d"%b.xp_gain,Vector2(edge-329,68),24,GOLD)
 	else:
 		pic("coin",Vector2(edge-384,68),Vector2.ONE*58)
@@ -900,8 +929,14 @@ func hud():
 		box(Rect2(edge-262,191,228,94),Color("782324"),GOLD,3,21)
 		pic("finish",Vector2(edge-213,237),Vector2.ONE*83)
 		label("结算",Vector2(edge-116,237),30)
+	if b.assist>=0:
+		var area=swap_button()
+		box(area,Color("1d1731ef"),Color("81eadb"),2,33)
+		portrait_at(b.partner,area.position+Vector2(37,36),65)
+		label("换位  Q",area.position+Vector2(131,25),23,GOLD,2)
+		label(b.NAMES[b.partner]+" Lv.%d"%b.team[b.assist].lv,area.position+Vector2(131,51),17,PAPER,1)
 	if b.combo>0 and b.chain>=2:
-		transform(Vector2(inset+124,242),-.11)
+		transform(Vector2(inset+124,271 if b.assist>=0 else 242),-.11)
 		var punch=1.0+.2*clampf((b.combo-1.64)/.16,0,1)
 		label(str(b.chain),Vector2(-40,0),int(64*punch),GOLD,8,Color("73201d"))
 		label("连击",Vector2(38,8),32,PAPER,6,Color("73201d"))

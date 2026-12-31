@@ -173,7 +173,7 @@ func draw_slots():
 			var unit=data.team[data.get("leader",0)] if data.has("team") else {"kind":3,"lv":data.level}
 			g.portrait_at(unit.kind,g.pos(x+211,y+70),86)
 			g.txt("%s   Lv.%d"%[g.b.NAMES[unit.kind],unit.lv],x+385,y+35,25)
-			g.txt(g.b.CHAPTERS[data.get("stage",0)],x+385,y+72,23,g.AQUA)
+			g.txt("虚空 · 第 %d 波"%(data.run.wave+int(data.run.phase!=g.b.Phase.GATE)) if data.has("run") else g.b.CHAPTERS[data.get("stage",0)],x+385,y+72,23,g.AQUA)
 			g.txt(entry.date,x+385,y+106,20,g.MUTED)
 		elif entry.is_empty():
 			g.txt("空槽位" if loading else "＋   新建存档",x+336,y+70,27,g.MUTED if loading else g.PAPER)
