@@ -20,6 +20,11 @@ func run():
 	game.set_physics_process(false)
 	var b=game.b
 	await shot("world")
+	await shot("tower")
+	b.begin(true)
+	await shot("play","tower_fight")
+	await shot("loss","tower_result")
+	b.begin()
 	b.unlocked=3
 	game.chart.zoom_at(game.chart.screen_point(game.chart.PLACES.moon),1.6)
 	game.chart.center=Vector2(665,440)
@@ -46,11 +51,20 @@ func run():
 	game.action("lottery")
 	await shot("lottery")
 	game.action("draw_one")
+	game.clock+=.55
+	await shot("lottery","capsule")
 	game.clock+=1
 	await shot("lottery","draw_one")
 	game.action("draw_ten")
+	game.clock+=1.45
+	await shot("lottery","revealing")
 	game.clock+=1
 	await shot("lottery","draw_ten")
+	b.give_item(0)
+	game.slot=0
+	await shot("gear","sale_bag")
+	game.action("sell"+str(b.gear.size()-1))
+	await shot("sell","sale_confirm")
 	b.restore(before)
 	b.rng.seed=143
 	b.team[0].luck=10

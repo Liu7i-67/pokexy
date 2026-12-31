@@ -10,6 +10,7 @@ PALETTES = {
     'spring': ('f6dc8e','67cb8d','076452','2ba453','9bde47','1f6274','439887'),
     'snow': ('74cfee','edfefa','4275a5','80c5e5','f5ffff','415c8e','70bacc'),
     'summit': ('ffcb78','8b76bf','443484','7141b2','ba86ff','403461','70579e'),
+    'tower': ('ffda82','49aeac','294585','28a1b1','92f5e0','233b68','36548b'),
 }
 DEFS = grad('river','c1fcfa','59e6ed','109ac9') + grad('roof','327d7c','143954') + grad('gold','fff6a7','ff9e24')
 INK = '29384d'
@@ -48,6 +49,11 @@ def tree(x,y,z,colors):
 
 
 def landmark(name):
+    if name == 'tower':
+        s=e(0,-77,76,76,'204583',INK,3)+e(0,-77,67,67,'4888a0','ffdc78',3)
+        s+=e(0,-77,51,51,'ffe491','fffbde',3)
+        s+=pagoda(0,12,.61,'843455',INK,'19a6ae','fff488')
+        return s+fog(-146,-36,.32)+fog(9,-60,.26)
     if name == 'valley':
         s = pagoda(47,-18,.44,'9a322a',INK,'217779','ffcc58')
         s += p('-108 25Q-47 -30 16 19L17 33Q-42 -9 -105 38Z','c5361f','622439',3)
@@ -142,7 +148,29 @@ def island(name,index):
     sheet.save('art/'+path+'.png')
 
 
+def tower_sky():
+    R.seed(917)
+    defs=grad('dawn','17164a','414799','ed91a6','ffde97','5daabc')
+    s=r(0,0,2100,810,'@dawn')
+    for j in range(175):
+        s+=e(u(0,2100),u(0,335),u(.5,2),u(.7,2.3),'ffefcc','-',1,u(.35,1))
+    for rad,alpha in [(228,.08),(191,.16),(142,.3),(112,1)]:
+        s+=e(1050,255,rad,rad,'fff0a9','-',1,alpha)
+    for rad in (158,166,225):
+        s+=e(1050,255,rad,rad,'-','ffdc76',2,.74)
+    for i in range(12):
+        s+=at(1050,255,p('0 -155L-7 -170L0 -202L7 -170Z','fff5af'),1,i*30,.91)
+    for j in range(15):
+        s+=fog(u(-220,2040),u(280,442),u(.5,1.6))
+    for x,z in [(224,1.65),(530,1.28),(764,.86),(1320,.86),(1540,1.28),(1876,1.65)]:
+        s+=pagoda(x,486,z,'48366b','292858','487795','ffcc84')
+    for j in range(15):
+        s+=fog(u(-320,2040),u(415,540),u(.66,1.7))
+    render('tower',2100,810,s,defs)
+
+
 if __name__ == '__main__':
+    tower_sky()
     sea()
     for i,scene in enumerate(PALETTES):
         island(scene,i)

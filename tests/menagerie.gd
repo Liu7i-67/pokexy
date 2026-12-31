@@ -1,5 +1,5 @@
 extends SceneTree
-# Display all nine families without modifying the user's save.
+# Display all species without modifying the user's save.
 var game
 var failed=false
 func _initialize():
@@ -58,8 +58,8 @@ func run():
 		b.ready=false
 		b.hero.x=game.W*.29
 		game.until=0
-		b.foes[0].flying=k in [1,6,9]
-		b.foes[0].ranged=b.foes[0].flying or k in [3,4,7,8]
+		b.foes[0].flying=k in b.FLYING
+		b.foes[0].ranged=k in b.RANGED_BASIC or k in [3,7]
 		b.foes[0].y=b.FLOOR_Y-(146 if b.foes[0].flying else 0)
 		b.foes[0].kind=k
 		b.foes[0].dir=-1.0

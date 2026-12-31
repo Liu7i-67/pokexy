@@ -50,6 +50,10 @@ var max_mp=100
 var best=0
 var slow=0.0
 var trial=false
+var tower=false
+var kills=0
+var difficulty:int:
+	get: return mini(5,floori((start_level-1+wave)/5.0)) if tower else stage
 var blessing=-1
 var pulse=0.0
 var energy=0
@@ -69,7 +73,10 @@ func cost():
 # Local emission anchors relative to each 220-unit figure's foot pivot.
 const EMIT=[Vector2(123,-79),Vector2(126,-112),Vector2(148,-73),Vector2(145,-68),
 	Vector2(138,-129),Vector2(136,-71),Vector2(134,-142),Vector2(141,-75),
-	Vector2(134,-79),Vector2(155,-112)]
+	Vector2(134,-79),Vector2(155,-112),
+	Vector2(128,-79),Vector2(148,-146),Vector2(126,-82),Vector2(127,-74),
+	Vector2(79,-96),Vector2(104,-161),Vector2(133,-81),Vector2(132,-118),
+	Vector2(144,-102),Vector2(143,-112)]
 
 func emission(k,feet,direction,height):
 	if k==3:
@@ -97,7 +104,11 @@ func refresh_stats():
 	max_hp=attributes[0]
 	max_mp=attributes[1]
 
-func begin():
+func begin(endless=false):
+	tower=endless
+	kills=0
+	if tower:
+		trial=false
 	if not trial:
 		blessing=-1
 	refresh_stats()
@@ -122,7 +133,6 @@ func begin():
 	foes.clear()
 	shots.clear()
 	traps.clear()
-	ready = true
 	gain = 0
 	ready = true
 	ended = false
@@ -145,6 +155,8 @@ func begin():
 	cooldown = REUSE.duplicate()
 	for key in cooldown:
 		cooldown[key] = 0.0
+	if tower:
+		spawn()
 
 func update_equipment():
 	refresh_stats()
@@ -174,33 +186,47 @@ func travel(dx):
 		if fx.kind not in ["notice","pickup"]:
 			fx.p.x-=scroll_x-old
 
+func tower_wave():
+	var group=[]
+	for i in (3 if wave<4 else 4):
+		group.append(rng.randi_range(0,KINDS.size()-1))
+	return group
+
 func spawn():
 	phase=Phase.FIGHT
 	ready=false
 	grace=maxf(grace,1.15)
-	effect(Vector2(width/2,652),"notice",1.15,NAMES[WAVES[stage][wave][0]] if wave==2 else "第%d阵"%(wave+1))
+	var types: Array = tower_wave() if tower else WAVES[stage][wave]
+	var title="通天塔  ·  第 %d 层"%(wave+1) if tower else (NAMES[types[0]] if wave==2 else "第%d阵"%(wave+1))
+	effect(Vector2(width/2,652),"notice",1.15,title)
 	if relic(2):
 		grace=maxf(grace,2.0)
 	foes.clear()
 	shots.clear()
 	traps.clear()
 	trap_time = 2.2
-	var types: Array = WAVES[stage][wave]
 	for j in types.size():
 		var kind=types[j]
 		var u=individual(kind)
-		var boss=wave==2 and j==0
-		u.lv=RECOMMENDED[stage].y if boss else RECOMMENDED[stage].x+wave
-		var flying=kind in [1,6,9]
+		var boss=not tower and wave==2 and j==0
+		if tower:
+			u.lv=mini(MAX_LEVEL,start_level+wave)
+		else:
+			u.lv=RECOMMENDED[stage].y if boss else RECOMMENDED[stage].x+wave
+		var flying=kind in FLYING
 		var x=width*(.50+.35*j/maxi(1,types.size()-1)) if not boss else width*(.55 if types.size()>1 else .74)
+		if tower:
+			x=width*(.60+.29*j/(types.size()-1))
+			if hero.x>width*.5:
+				x=width-x
 		var a=stats(u)
-		var life=roundi(a[0]*(5.0 if boss else (.68 if flying else 1.04))*(1+.39*stage)*(1.48 if trial else 1.0))
+		var life=roundi(a[0]*(5.0 if boss else (.68 if flying else 1.04))*(1+.39*difficulty)*(1.48 if trial else 1.0))
 		foes.append({"kind":kind,"x":x,"y":FLOOR_Y-(146 if flying else 0),"hp":life,"max":life,
-			"timer":.88+j*.38,"state":"walk","dir":-1.0,"hurt":0.0,"seed":j*2.1,"turn":0,"push":0.0,
-			"lift":0.0,"air_v":0.0,"release":0.0,"charged":false,"unit":u,"stats":a,"boss":boss,"flying":flying,"ranged":flying or kind in [3,4,7,8]})
+			"timer":.88+j*.38,"state":"walk","dir":1.0 if x<hero.x else -1.0,"hurt":0.0,"seed":j*2.1,"turn":0,"push":0.0,
+			"lift":0.0,"air_v":0.0,"release":0.0,"charged":false,"unit":u,"stats":a,"boss":boss,"flying":flying,"ranged":kind in RANGED_BASIC or kind in [3,7]})
 
 func award_xp(boss):
-	var reward=(12+4*stage)*(4 if boss else 1)
+	var reward=(12+4*difficulty)*(4 if boss else 1)
 	var old_level=level
 	var gained=add_xp(primary(),reward)
 	xp_gain+=gained
@@ -412,7 +438,10 @@ func strike(f: Dictionary, amount: int, strong: bool, elem=""):
 	shake = 5 if strong else 2
 	cue.emit("hit")
 	if f.hp <= 0:
+		kills+=1
 		award_xp(f.boss)
+		if tower:
+			return
 		var reward=(24 if f.boss else 6)+stage*2
 		if trial:
 			reward*=2
@@ -474,7 +503,10 @@ func gather(dt):
 func clear_arena():
 	shots.clear()
 	traps.clear()
-	if wave<2:
+	if tower:
+		wave+=1
+		spawn()
+	elif wave<2:
 		phase=Phase.ROAD
 		wave+=1
 	else:
@@ -507,7 +539,7 @@ func hurt(amount:int, elem="", attack=19):
 	grace = 0.78
 	recoil = 0.14
 	var mult=factor(elem,ELEMENT[primary().kind]) if elem!="" else 1.0
-	amount=maxi(2,roundi((amount+stage*2+attack*.25-attributes[4]*.5)*mult*(1.33 if trial else 1.0)))
+	amount=maxi(2,roundi((amount+difficulty*2+attack*.25-attributes[4]*.5)*mult*(1.33 if trial else 1.0)))
 	hp=maxi(0,hp-amount)
 	shake=9
 	effect(hero-Vector2(0,165),"hurt",.65,"-"+str(amount))
@@ -547,7 +579,7 @@ func update_foe(f: Dictionary, dt: float):
 		f.dir = 1.0 if dx >= 0 else -1.0
 		var dist = absf(dx)
 		if dist > (455 if f.ranged else (345 if boss else 116)):
-			f.x += f.dir*dt*(f.stats[2]*.28+stage*8+f.seed*3)
+			f.x += f.dir*dt*(f.stats[2]*.28+difficulty*8+f.seed*3)
 		elif f.ranged and dist<238:
 			f.x -= f.dir*dt*68
 		if f.timer <= 0 and dist < (820 if f.ranged else (470 if boss else 150)):
@@ -560,7 +592,7 @@ func update_foe(f: Dictionary, dt: float):
 			var pos = Vector2(f.x,f.y-76)
 			var aim = (hero-Vector2(0,55)-pos).normalized()
 			for a in ([-.4,-.2,0,.2,.4] if boss else [0.0]):
-				shots.append({"p":pos,"muzzle":enemy_emission(f),"v":aim.rotated(a)*(345+stage*30),"life":4.5,"good":false,
+				shots.append({"p":pos,"muzzle":enemy_emission(f),"v":aim.rotated(a)*(345+difficulty*30),"life":4.5,"good":false,
 					"element":ELEMENT[f.kind],"power":f.stats[3]})
 			if boss and f.turn%2==0:
 				if f.kind==8:
@@ -663,7 +695,7 @@ func tick(dt: float, axis: float, attacking: bool):
 		return
 	if attacking:
 		act("claw",axis)
-	if phase==Phase.FIGHT and (trial or (stage>0 and (stage%3==2 or wave==2))):
+	if not tower and phase==Phase.FIGHT and (trial or (stage>0 and (stage%3==2 or wave==2))):
 		trap_time -= dt
 		if trap_time<=0:
 			trap_time = 4.3 if stage==1 else 3.4

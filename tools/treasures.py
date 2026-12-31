@@ -162,6 +162,10 @@ add('backpack',frame(icons['pouch'],1))
 add('equip',frame(icons['armor'],4))
 add('contract',frame(icons['seal'],2))
 add('journal',frame(icons['book'],3))
+for k,el in enumerate('火土风金水木冰火雷土',20):
+    symbol,i=elements[el]
+    crest=[flame,rock,gust,weapon(G),wave,sprout,ice,fan(R),drum(G),crystal('@s7')][k-20]
+    add('move'+str(k),frame(turn(at(0,-48,gem(0,0,W,.46)),4)+at(0,0,crest,.76),i))
 
 if __name__=='__main__':
     n=10

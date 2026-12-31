@@ -12,5 +12,6 @@ const NAMES = [
     "rage", "joystick", "forward", "next", "prev", "close", "pause", "resume", "retry", "trash",
     "lock", "check", "help", "sound", "mute", "supply", "hp", "mp", "time", "boss",
     "wear", "remove", "map", "sword", "armor", "ring", "relic", "flag", "fight", "shrine",
-    "gift", "finish", "backpack", "equip", "contract", "journal",
+    "gift", "finish", "backpack", "equip", "contract", "journal", "move20", "move21", "move22", "move23",
+    "move24", "move25", "move26", "move27", "move28", "move29",
 ]

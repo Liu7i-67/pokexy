@@ -1,4 +1,4 @@
-"""The nine non-hero spirits. All figures face right in a 300 x 240 design space.
+"""The non-hero spirits. All figures face right in a 300 x 240 design space.
 Each drawing is assembled in painter's order. Articulation rotates at anatomical
 joints; the atlas is generated from the same drawings as the journal and portraits.
 Run python tools/fauna.py. No external images required.
@@ -377,6 +377,177 @@ def frost():
 
 # Portrait framing is independent of the feet-anchored animation.
 # Centre x/y, diameter, warm/cool backplate, signature emission in the release pose.
+# Shapes are anchored at the feet. Swing the appendages independently of
+# the body's recoil so anticipation remains legible at battle scale.
+def trot(xs,fill):
+    s=''
+    for i,x in enumerate(xs):
+        d=(-1 if i%2 else 1)*stride
+        y=224-max(0,d*14)
+        s+=P(f'{x-13} 167 L{x+12} 166 L{x+d*13+12} {y-10} h-24Z',fill,4)
+        s+=foot(x+d*13,y,.88,d*13,'@slate')
+    return s
+
+def emberhog():
+    s=''
+    for i in range(6):
+        quill=P('0 0 Q-40 -34 -24 -76 L-16 -61 L0 -117 Q13 -82 30 -71 L22 -68 Q39 -28 0 0Z','@clay')
+        quill+=p('-17 -65L0 -111L20 -74L4 -83L-2 -54L-7 -75Z','@lava')+L('-9 -47L0 -32L13 -49','ffce59',4)
+        s+=at(121,143,quill,1.05+.14*flare-.13*coil,-104+i*25-14*coil+flare*(i*6-14)+breath*3)
+    s+=E(131,151,93,61,'@bark')+P('58 165Q86 143 111 164Q142 128 146 89Q214 55 240 127L275 148Q243 204 147 207Q81 213 58 165Z','@light')
+    s+=E(155,108,23,24,'@clay')+E(155,108,12,13,'@rose',3)
+    s+=P('145 152Q156 118 190 118L176 108Q222 100 234 149L211 170Z','@fur',3)
+    s+=iris(198,138,1.15)+iris(238,131,.77,reverse=True)
+    s+=E(268,146,14,11,'@slate',4)+e(272,141,5,3,white)+L('224 162Q241 179 254 158')
+    s+=e(173,156,13,6,'ff9d79')+paw(146+flare*26,179,.97,-26,'@clay')
+    return trot([88,178],'@bark')+at(dx,dy,s)
+
+def tilehorn():
+    s=P('76 152Q3 148 29 106Q36 132 85 119Z','@clay')+E(123,144,89,61,'@stone')
+    for j in range(3):
+        s+=at(57+j*34,96-j*7,P('-29 14Q-6 -32 34 -9L48 33L5 28Z','@deep')+L('-17 10Q6 -10 26 -4',ivory,4))
+    head=P('163 100L132 53Q173 42 187 82Q228 69 244 114L276 145Q287 195 217 195L167 189Q116 143 163 100Z','@stone')
+    head+=P('159 108L204 117L183 80Q155 78 159 108Z','@china',3)+iris(202,128,1.13)
+    head+=E(244,165,43,27,'@light')+e(262,158,6,8,ink)+L('211 171Q227 182 243 174',ink,4)
+    head+=P('224 138Q262 95 281 37Q288 88 273 136Z','@gold')
+    for j in range(3):
+        head+=at(254+9*j,125-22*j,P('-29 5L-13 -17Q5 -1 28 -16L22 6Q1 16 -29 5Z','@jade',4)+L('-18 1Q2 9 21 -1',ivory),1-.21*j)
+    s+=turn(head,162,146,15*coil-17*flare+angle*.3)
+    return trot([77,174,113,211],'@stone')+at(dx,dy,s)
+
+def kite():
+    s=L('149 129C89 190 66 180 10 146',ink,9)+L('149 129C89 190 66 180 10 146',gold,4)
+    for i in range(3):
+        s+=at(21+i*30,155+i*7,P('-4 0L-19 -25L8 -17L6 0L21 21L-6 19Z','@berry',3),.88,angle+19*i)
+    wing=P('0 0L-125 -100L-94 -27L-47 41Z','@wind')+P('-125 -100L-31 -61L0 0Z','@gold')
+    wing+=P('-95 -72L-49 -48L-36 -13L-74 -32Z','@berry',3)+L('-45 19L-91 -46L-19 -1',ivory,5)
+    tilt=22*stride-16*coil+28*flare+breath*7
+    s+=at(182,123,flip(wing),.82,-tilt)+at(145,120,wing,1,tilt)
+    s+=P('70 145L153 73Q180 46 221 87L263 139L204 155L161 186Z','@jade')
+    s+=P('94 149Q156 153 185 116Q200 135 256 138Q194 211 94 149Z','@light',3)
+    s+=iris(158,125,1.06,'27ceff')+iris(216,119,.92,reverse=True)+grin(193,144,.9)
+    s+=gem(186,93,1.05,'@berry')+cord(134,171,.8,22+angle)
+    return at(dx,dy+6,s)
+
+def mantis():
+    s=P('146 183Q45 195 13 109Q82 99 146 149Z','@bronze')+P('146 181L29 82Q117 78 146 146Z','@grass')
+    s+=L('57 102L125 151',ivory,4)+P('114 188Q110 151 142 107L180 112L158 190Z','@jade')
+    blade=P('0 0Q15 -65 79 -94Q61 -58 60 -33L49 -39L47 -17L34 -24L24 0Z','@gold')
+    blade+=p('6 -12Q23 -59 70 -86Q41 -50 29 -18Z',ivory)+E(10,-3,12,12,'@jade',3)
+    s+=at(218,149,blade,.69,angle-27*coil+35*flare)
+    head=L('133 56Q126 2 83 1M173 46Q186 -3 222 3',ink,6)+E(82,1,7,7,'@gold',3)+E(222,3,7,7,'@gold',3)
+    head+=P('87 42Q164 21 228 49Q225 112 170 126Q108 109 87 42Z','@grass')
+    head+=P('121 86L162 99L211 77Q207 113 171 125Q145 121 121 86Z','@light',3)+gem(160,61,.9,'@jade')
+    for i,x in enumerate([114,213]):
+        head+=E(x,69,24-i*4,30,'@gold')+iris(x+5,70,1.16-i*.15,'5aea8b',i==1)
+    s+=turn(head+grin(173,106,.74),150,112,angle*.52)
+    s+=P('130 128L101 154L179 188L199 169L127 159L151 140Z','@grass')
+    s+=at(173+flare*13,181,blade,.99,-18*coil+42*flare+4*breath)
+    return trot([99,159],'@jade')+at(dx,dy,s)
+
+def lotus():
+    s=E(132,155,84,58,'@jade')+E(88,171,42,35,'@grass')
+    s+=P('85 112Q79 56 185 58Q254 64 267 113Q289 164 185 170Q75 170 85 112Z','@grass')
+    s+=E(189,154,54+10*coil-13*flare,51+6*coil-10*flare,'@light')
+    s+=L('170 171Q196 178 220 166M175 182Q192 189 209 180','e8a752',3)
+    for i,x in enumerate([137,232]):
+        s+=E(x,83,35-i*5,37-i*3,'@jade')+E(x+3,85,27-i*5,29-i*3,'@light',3)+iris(x+9,86,1.24-i*.16,'08b9b1',i==1)
+    s+=e(128,124,17,7,'ff897d')+e(244,120,12,6,'ff897d')+grin(203,131,1.26)
+    s+=paw(136,178,1,15,'@jade')+paw(239,173,.85,-14,'@jade')
+    bowl=L('78 168Q55 137 65 86',ink,11)+L('78 168Q55 137 65 86','66b83c',5)
+    bowl+=P('6 57Q63 30 125 55Q105 106 62 102Q23 98 6 57Z','@leaf')+E(65,56,59,15,'@wind',4)
+    for i in [-1,1,0]:
+        bowl+=at(64,54,P('0 0Q-26 -12 0 -49Q28 -10 0 0Z','@rose',3),.93,i*(52+flare*21))
+    bowl+=E(66,55,15,7,'@gold',3)+e(49,64,8,4,white)
+    return foot(85-step_a,224,1.3,0,'@jade')+foot(212+step_b,224,1.2,0,'@jade')+at(dx,dy,s+turn(bowl,76,158,angle*.65))
+
+
+def reed():
+    s=leaf(71,147,.63,-54+angle)+E(114,151,69,41,'@fur')+P('112 181Q154 146 142 93L195 93L177 176Q145 195 112 181Z','@light')
+    for x in [73,96,119]:
+        s+=e(x,137+(x%5)*3,7,6,ivory)
+    head=''
+    for x in [142,200]:
+        for j in range(3):
+            h=[59,84,47][j]
+            pipe=r(-7,-h,14,h,'@grass',ink,3)+E(0,-h,8,4,'@bark',3)+L('-7 -23H7',ink,4)
+            head+=at(x,71,pipe,1,(j-1)*19-12)
+    head+=P('157 82Q85 31 86 62Q92 99 157 99M216 77Q242 45 271 52Q260 89 219 93Z','@fur')
+    head+=L('103 64L141 85M257 60L226 82',ivory,6)
+    head+=P('135 93Q127 46 191 51Q238 56 242 104L265 120Q258 151 184 145Q139 142 135 93Z','@fur')
+    head+=P('154 120Q188 126 213 101L259 118Q274 144 225 148Q175 155 154 120Z','@light',3)
+    head+=E(254,117,13,9,ink,2)+iris(184,98,1.1,'12cf83')+iris(229,91,.75,reverse=True)+L('219 130Q232 138 246 129')
+    head+=gem(202,69,.64,'@jade')+leaf(140,77,.5,-57-angle)
+    s+=turn(head,168,131,angle*.25+18*coil-11*flare)+cord(164,150,.95,angle)
+    return trot([74,151,101,177],'@bark')+at(dx,dy,s)
+
+def sail():
+    sailfin=P('0 0L-60 -94L-20 -79L0 -127L31 -84L59 -98L49 10Z','@ice')
+    sailfin+=p('-44 -76L-20 -65L0 -117L22 -76L-3 -50Z',white)+L('-20 -79L-2 -20L29 -84M1 -90L-3 -51','458adc',4)
+    s=at(113,139,sailfin,1,-13-29*coil+15*flare+angle*.3)
+    tail=P('0 0Q-69 -7 -64 -62L-35 -35Q-38 -95 -13 -84L12 -14Z','@deep')
+    s+=at(76,172,tail,.95,-10+stride*15+angle)
+    s+=P('55 143Q114 176 161 99Q229 41 261 121Q285 211 166 216Q47 217 55 143Z','@china')
+    s+=E(210,128,68,61,'@snow')+P('148 109Q164 55 228 68L256 83L217 87L190 107Z','@pond',3)
+    s+=iris(191,120,1.13,'4574ef')+iris(253,111,.83,reverse=True)
+    s+=E(233,143,32,21,'@light',3)+grin(237,144,1.3)
+    s+=L('201 140L159 132M205 149L165 157M264 135L290 123M264 144L295 150',ink,3)
+    for j in range(3):
+        s+=e(82+j*19,175-j*8,6,5,'5181c8')
+    fin=P('0 0Q39 5 61 48Q-17 48 0 0Z','@pond')+L('11 23L30 41M24 23L42 42',ivory)
+    s+=at(145,173,flip(fin),1,-stride*16+flare*23)+at(232,177,fin,.93,-37*flare+stride*12)
+    return at(dx,dy,s)
+
+def fanbird():
+    s=''
+    for i in range(-3,4):
+        plume=P('0 0C-5 -54 -49 -103 0 -128C46 -105 13 -66 0 0Z','@berry',4)
+        plume+=P('0 -57Q-31 -86 0 -114Q30 -79 0 -57Z','@gold',3)+gem(0,-85,.86,'@jade')
+        s+=at(147,139,plume,1.08,-55+i*(20+5*flare-9*coil)+breath*3)
+    s+=foot(169,208,.8,11,'@gold')+foot(222,204,.76,-3,'@gold')
+    s+=E(187,146,65,53,'@clay')+E(204,159,42,37,'@light',3)
+    s+=P('139 94Q134 47 181 51L161 26Q189 21 201 44Q207 17 237 18L225 49Q272 72 251 124Q185 170 139 94Z','@lava')
+    s+=P('154 83L183 93L206 78L227 94L257 77Q259 147 192 136Q143 130 154 83Z','@light',3)
+    s+=iris(182,94,1.06)+iris(237,88,.87,reverse=True)+P('204 105L220 92L269 109L222 119Z','@gold',4)
+    s+=e(175,117,13,6,'ff8c82')+gem(211,62,.71,'@berry')
+    wing=P('0 0Q-54 0 -89 32L-67 31L-80 48L-45 43L-53 57Q0 53 0 0Z','@clay')+L('-18 22L-57 34M-25 13L-68 23',gold,5)
+    s+=at(166,131,wing,1.03,stride*32+31*coil-33*flare+breath*8)
+    return at(dx,dy,s)
+
+def thunderclaw():
+    s=''
+    for i in range(3):
+        for sign in [-1,1]:
+            leg=P('0 0L64 -8L82 48L52 20L0 32Z','@clay')+L('51 0L48 16',ink,4)
+            s+=at(130+sign*(55-19*i),162+i*8,leg if sign==1 else flip(leg),1,(i-1)*sign*6+stride*9)
+    s+=P('62 111L33 89L78 93Q123 60 179 97L210 89L191 113Q219 201 142 204Q49 211 62 111Z','@berry')
+    s+=P('70 148Q151 162 188 143Q179 226 95 198Z','@light',3)+L('92 168Q132 178 171 164M106 185H154','cb7236',4)
+    for i,x in enumerate([101,164]):
+        s+=E(x,99,26,31,'@clay')+iris(x+3,98,1.21,'ffb532',i==1)
+    s+=grin(138,135,1.15)+gem(132,71,.9,'@violet')
+    s+=at(62,156,P('0 0Q-63 13 -65 -47L-37 -27L-41 -71Q24 -57 0 0Z','@lava'),1,angle+18*flare)
+    drum=P('181 158L214 107L246 121L223 175Z','@clay')
+    drum+=P('209 89Q191 38 239 4L245 39L274 14Q304 68 261 92Z','@lava')
+    drum+=E(242,101,55,56,'@bronze')+E(242,101,42,43,'@night',4)
+    for j in range(10):
+        drum+=at(242,101,e(0,-49,4,4,white),1,36*j)
+    drum+=P('251 68L212 105H236L228 134L270 91H246Z','@gold',3)
+    return at(dx-10*flare,dy,s+turn(drum,198,153,-24*coil+17*flare+angle*.36))
+
+def sand():
+    s=P('148 167Q31 209 43 105Q-17 155 59 206Q145 244 227 191Z','@bronze')
+    s+=E(49,105,17,22,'@gold')+gem(49,106,.8,'@berry')
+    s+=E(139,200,94,24,'@fur')+L('78 200Q115 185 203 206','9d4634',5)
+    hood=P('137 189Q89 157 126 129Q69 69 147 36Q248 4 266 83Q256 129 222 138Q260 167 241 193Z','@jade')
+    hood+=P('139 98L228 91L202 143L229 191L140 190L166 144Z','@light',4)
+    hood+=p('156 115H214L186 141L213 182H151L181 145Z','efa435')+L('150 186L185 164L215 186',gold,4)
+    hood+=P('141 54L126 15L161 29Q212 5 250 49L273 29L265 72Q302 114 210 116Q142 108 141 54Z','@fur')
+    hood+=P('163 84Q229 92 252 77L277 84Q277 115 216 118Q173 115 163 84Z','@light',3)
+    hood+=iris(198,72,1.12,'36cb9b')+iris(250,65,.85,reverse=True)+gem(222,42,.9,'@berry')
+    hood+=L('209 99Q228 105 260 94',ink,3)+L('247 99L282 114L298 109M282 114L289 126','cd2550',4)
+    return at(dx+4*flare,dy,turn(hood,182,190,angle*.6))+s
+
+
 PROFILES={
     "bud": (151,90,178,'486c42','cae77b',273,146),
     "dusk": (160,89,170,'44347d','e18adb',241,109),
@@ -387,6 +558,16 @@ PROFILES={
     "frost": (148,94,188,'554495','b0e5ff',291,150),
     "bloom": (150,90,197,'923456','ffb775',284,146),
     "volt": (159,87,173,'1e2562','897af9',242,105),
+    "emberhog": (180,118,204,'962e39','ffb345',278,146),
+    "tilehorn": (209,119,184,'385976','f1c876',298,79),
+    "kite": (182,120,172,'096a7d','88efda',276,143),
+    "mantis": (165,71,179,'397942','dde946',277,151),
+    "lotus": (153,104,244,'008d76','d4f55f',229,129),
+    "reed": (188,71,212,'307c50','ffcc66',254,64),
+    "sail": (183,114,218,'315997','b3ebff',283,144),
+    "fanbird": (193,90,178,'992925','ffb240',282,107),
+    "thunderclaw": (154,110,210,'5d2795','ed9f68',294,123),
+    "sand": (203,89,203,'835135','ffc668',293,113),
 }
 def face_icon(key):
     x,y,d,c1,c2,_,_=PROFILES[key]

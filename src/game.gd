@@ -35,9 +35,9 @@ var bag_return := ""
 func _ready():
 	for kind in b.KINDS:
 		if kind!="ember":
-			for suffix in ["_face","_motion"]:
+			for suffix in ["","_face","_motion"]:
 				textures[kind+suffix]=load("res://art/"+kind+suffix+".png")
-	for key in ["plaque","status","terrace","eaves","silk","aureole","sea","realm","spring","snow","summit","koi","bell","crane","frost","bloom","volt","valley","gate","moon","garden","ember","portrait","poses","tails","bud","dusk","warden","leaf"]:
+	for key in ["plaque","status","terrace","eaves","silk","aureole","sea","realm","spring","snow","summit","tower","valley","gate","moon","garden","ember","portrait","poses","tails","leaf"]:
 		textures[key]=load("res://art/"+key+".png")
 	for i in Glyphs.NAMES.size():
 		var tile=AtlasTexture.new()
@@ -278,9 +278,12 @@ func battlefield(shake):
 	var cam=(b.hero.x/W-.5)*-80+(1.43-b.scroll_x/W)*140
 	var w=maxf(W+530,2100)
 	var tint=[Color.WHITE,Color("ffccaa"),Color("91b1ff"),Color("acffdf"),Color("bef0ff"),Color("ffadbf")][b.stage]
-	pic(b.SCENES[b.stage],Vector2(W/2+cam,405)+shake,Vector2(w,810))
+	if b.tower:
+		tint=Color("c6c7ff")
+		cam=(b.hero.x/W-.5)*-80
+	pic("tower" if b.tower else b.SCENES[b.stage],Vector2(W/2+cam,405)+shake,Vector2(w,810))
 	draw_rect(Rect2(0,745,W,H),Color("101e33"))
-	if b.stage==0:
+	if not b.tower and b.stage==0:
 		pic("garden",Vector2(W/2+cam*.33,359)+shake,Vector2(w,810))
 	else:
 		for side in [-1,1]:
@@ -296,7 +299,7 @@ func battlefield(shake):
 		var x=fposmod(i*375.31-clock*(38+i)+55*sin(clock+i),W+80)-40
 		var y=fposmod(156*i+clock*(35+i),610)-80
 		transform(Vector2(x,y),i+clock*1.9)
-		match b.stage:
+		match -1 if b.tower else b.stage:
 			0,1: pic("leaf",Vector2.ZERO,Vector2(11+i%5*4,9+i%5*3),Color(1,1,1,.87))
 			3: draw_colored_polygon(PackedVector2Array([Vector2(-13,0),Vector2(1,-4),Vector2(12,0),Vector2(1,2)]),Color("9dce56"))
 			4: disk(Vector2.ZERO,2+i%4,Color("ffffffd8"))
@@ -464,6 +467,16 @@ func signature_fx(k,anchor,t):
 			transform(at,a+t*3,Vector2(.58,1.15))
 			disk(Vector2.ZERO,12,Color("ff7995",1-t) if k==8 else col,bright,2)
 		transform()
+	elif k==18:
+		for i in 3:
+			var bolt=PackedVector2Array([tip,tip+Vector2(28,-33).rotated(i-1)*t,tip+Vector2(38,-9).rotated(i-1)*t,tip+Vector2(91,-42).rotated(i-1)*t])
+			draw_polyline(bolt,col,12,true)
+			draw_polyline(bolt,bright,4,true)
+	elif k in [10,13]:
+		for i in range(-2,3):
+			var at=tip+Vector2(83*t,0).rotated(i*.51)
+			draw_line(tip,at,col,9,true)
+			disk(at,10*(1-t),bright)
 	elif k in [1,9]:
 		for j in [-1,1]:
 			var edge=center+Vector2(152*j,-8)
@@ -475,20 +488,20 @@ func signature_fx(k,anchor,t):
 			transform(anchor,0,Vector2(1,.15))
 			draw_arc(Vector2.ZERO,72+t*128+i*19,0,TAU,64,Color(GOLD,1-t),8,true)
 		transform()
-	elif k==5:
+	elif k in [5,11,19]:
 		for i in 3:
 			draw_arc(center+Vector2(-41,-16),101+i*19+t*51,-3.5,-2.1,40,bright,5,true)
 			draw_arc(tip-Vector2(53,5),61+i*12+t*49,-1.0,.84,40,Color(GOLD,1-t),5,true)
-	elif k==4:
+	elif k in [4,14,15]:
 		for i in 7:
 			var a=fmod(t+i*.126,1.0)
 			disk(tip+Vector2(78*a,130*a*a-144*a),10-a*8,col,bright,2)
-	elif k==6:
+	elif k in [6,12,17]:
 		for i in 3:
 			var at=tip+Vector2(19+t*48,(i-1)*t*65)
 			draw_arc(at-Vector2(60,0),60,-.86,.88,45,col,10,true)
 			draw_arc(at-Vector2(60,0),60,-.86,.88,45,bright,3,true)
-	elif k==7:
+	elif k in [7,16]:
 		for i in 5:
 			var at=tip+Vector2(74+17*(i%2),0).rotated((i-2)*.63)*t
 			transform(at,(i-2)*.63)
@@ -517,7 +530,7 @@ func pose(k,feet,height,dir,frame,tint=Color.WHITE):
 func rest_frame(k,time):
 	if fmod(time+float(k)*.42,3.65)>3.51:
 		return 2
-	if k in [1,6,9]:
+	if k in b.FLYING:
 		return [0,3,1,4][int(time*6)%4]
 	return [0,1,1,0][int(time*3)%4]
 
@@ -609,7 +622,7 @@ func lit_rings() -> int:
 func draw_hero(pos:Vector2,dir:float,frame:int,tint:Color):
 	var u=b.primary()
 	if u.kind!=3:
-		if frame in range(5,13) or u.kind in [1,4,6,9]:
+		if frame in range(5,13) or (u.kind in b.FLYING or u.kind==4):
 			pos.y-=absf(sin(clock*9))*10
 		pose(u.kind,pos,166*u.scale,dir,player_frame(frame),tint)
 		return
@@ -752,10 +765,14 @@ func hud():
 	pic(portrait(b.primary().kind),Vector2(left,82),Vector2(118,118))
 	var center = W/2
 	pic("plaque",Vector2(center,57),Vector2(450,86))
-	label("%d - %d   "%[b.stage+1,b.wave+1]+b.CHAPTERS[b.stage],Vector2(center,56),29,PAPER,4)
+	var location="通天塔  ·  第 %d 层"%(b.wave+1) if b.tower else "%d - %d   "%[b.stage+1,b.wave+1]+b.CHAPTERS[b.stage]
+	label(location,Vector2(center,56),29,PAPER,4)
 	box(Rect2(edge-415,39,172,58),Color("27182ee8"),Color("f3bf78"),3,29)
-	pic("coin",Vector2(edge-384,68),Vector2.ONE*58)
-	label(str(b.coins),Vector2(edge-310,68),28,GOLD,4)
+	if b.tower:
+		label("经验 +%d"%b.xp_gain,Vector2(edge-329,68),24,GOLD)
+	else:
+		pic("coin",Vector2(edge-384,68),Vector2.ONE*58)
+		label(str(b.coins),Vector2(edge-310,68),28,GOLD,4)
 	pic("backpack",Vector2(edge-177,68),Vector2.ONE*103)
 	pic("pause",Vector2(edge-73,68),Vector2.ONE*94)
 	if b.phase==b.Phase.ROAD:

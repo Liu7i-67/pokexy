@@ -1,12 +1,13 @@
 extends RefCounted
 ## Map coordinates are independent of screen size and the fixed menu bars.
 const PLACES={
-	"valley": Vector2(193,493),
-	"gate": Vector2(395,246),
-	"moon": Vector2(609,486),
-	"spring": Vector2(807,238),
-	"snow": Vector2(1027,492),
-	"summit": Vector2(1226,254),
+	"valley": Vector2(176,486),
+	"gate": Vector2(347,242),
+	"moon": Vector2(510,486),
+	"spring": Vector2(691,242),
+	"snow": Vector2(855,486),
+	"summit": Vector2(1036,242),
+	"tower": Vector2(1210,486),
 }
 const ISLAND_SCALE=.89
 const HOME=Vector2(720,375)

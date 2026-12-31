@@ -122,6 +122,8 @@ func run():
 		scene.action("world")
 	map_navigation(scene)
 	field_controls(scene)
+	tower_and_sales(scene)
+	new_species(scene)
 	scene.queue_free()
 	await process_frame
 	var loser = Battle.new()
@@ -463,7 +465,7 @@ func combat():
 	check(b.frenzy==0,"burst expires")
 
 func ranged_attacks():
-	for k in 10:
+	for k in Battle.KINDS.size():
 		var b=Battle.new()
 		b.rng.seed=39
 		b.team[0]=b.individual(k)
@@ -479,7 +481,7 @@ func ranged_attacks():
 			f.timer=5
 		b.mp=0
 		b.act("claw",0)
-		if k not in [1,4,6,8,9]:
+		if k not in b.RANGED_BASIC:
 			check(b.shots.is_empty() and near.hp==1000,"melee stays close "+b.NAMES[k])
 			continue
 		check(b.shots.size()==1 and near.hp==1000 and b.mp==0,"ranged projectile "+b.NAMES[k])
@@ -711,9 +713,109 @@ func systems():
 	c=Battle.new()
 	c.restore({"coins":83,"level":4,"collected":7,"partner":2,"stage":2,"unlocked":2,"cleared":true})
 	check(c.coins==83 and c.level==4 and c.partner==2 and c.unlocked==3 and c.seen.size()==4,"upgrade save")
-	for k in 10:
+	for k in Battle.KINDS.size():
 		var test=Battle.new()
 		test.team[0]=test.individual(k)
 		test.begin()
 		test.act("flare",0)
 		check(test.shots.size()>0,"playable species")
+
+
+func tower_and_sales(scene):
+	var b=Battle.new()
+	scene.activate(b,0,true)
+	b.rng.seed=108
+	b.stage=5
+	b.unlocked=5
+	b.trial=true
+	b.blessing=2
+	b.adopt(b.individual(12))
+	scene.go("world")
+	scene.chart.reset()
+	var tower=scene.chart.screen_point(scene.chart.PLACES.tower)
+	map_touch(scene,0,tower,true)
+	map_touch(scene,0,tower,false)
+	check(scene.mode=="tower","tower selected from chart")
+	scene.action("start")
+	check(b.tower and not b.trial and b.blessing==-1,"tower independent of trial")
+	var before=b.export_data()
+	for floor_index in 125:
+		check(b.phase==b.Phase.FIGHT and b.wave==floor_index and not b.foes.is_empty(),"continuous floors")
+		for foe in b.foes:
+			check(foe.unit.lv==mini(99,floor_index+1) and not foe.boss,"level scaling")
+			b.strike(foe,999999,true)
+		b.tick(.016,0,false)
+		check(b.ground.is_empty() and b.haul.is_empty() and b.traps.is_empty(),"no tower loot or traps")
+		check(b.gain==0 and b.xp_gain>0 and b.ally_xp_gain==b.xp_gain,"XP only")
+	var after=b.export_data()
+	for unit in after.team.size():
+		after.team[unit].xp=before.team[unit].xp
+		after.team[unit].lv=before.team[unit].lv
+	check(after==before and b.wave==125 and not b.ended,"tower leaves inventory and chapters unchanged")
+	b.grace=0
+	b.hurt(99999)
+	check(scene.mode=="loss","tower defeat")
+	var level_before=b.level
+	scene.action("retry")
+	check(b.tower and b.wave==0 and b.level==level_before and b.xp_gain==0,"restart keeps levels")
+	scene.toggle_pause()
+	scene.action("world")
+	scene.action("isle5")
+	scene.action("start")
+	check(not b.tower and b.phase==b.Phase.ROAD,"normal battle after tower")
+	scene.action("bag")
+	for j in 5:
+		b.give_item(0)
+	var worn=b.give_item(4)
+	b.equip(1,worn)
+	var stats_before=b.stats(b.team[1])
+	check(b.sell(-1)==0 and b.sell(99)==0 and b.sell(worn)==0,"reject invalid and equipped sales")
+	scene.action("next")
+	var idx=scene.matching().back()
+	var price=b.sale_price(idx)
+	scene.action("sell"+str(idx))
+	scene.action("back")
+	check(b.coins==0 and scene.mode=="gear" and scene.page==1,"cancel field sale")
+	scene.action("sell"+str(idx))
+	scene.action("sell_yes")
+	scene.action("sell_yes")
+	check(price>0 and b.coins==price and b.sell(idx)==0 and not b.equip(0,idx),"sell once only")
+	check(scene.page==0 and scene.matching().size()==4 and b.stats(b.team[1])==stats_before,"last page and worn indices")
+	scene.action("back")
+	check(scene.mode=="play","resume field after selling")
+	b.give_item(1)
+	b.give_item(2)
+	var mats=b.materials(0)
+	var relic=b.forge(0)
+	check(b.sell(mats[0])==0 and b.sell(relic)>=30 and b.catalog.has(3),"used materials protected and relic catalog retained")
+
+func new_species(scene):
+	var b=Battle.new()
+	scene.activate(b,0,true)
+	scene.go("world")
+	scene.action("dex")
+	scene.action("next")
+	check(scene.page==1 and scene.kind==10,"new bestiary page")
+	for k in range(10,20):
+		var found=false
+		for island in b.WAVES:
+			for group in island:
+				found=found or k in group
+		check(found,"wild habitat "+b.NAMES[k])
+		b.marks.append(b.individual(k))
+		b.tokens[4]=1
+		check(b.contract(b.marks.size()-1,4)==1 and b.seen.has(k),"contract "+b.NAMES[k])
+		var u=b.team.back()
+		var i=b.team.size()-1
+		check(u.move==b.signature(k) and b.MOVES[u.move][1]==b.ELEMENT[k] and scene.textures.has("move"+str(u.move)),"signature data")
+		check(not b.set_move(0,u.move) and not b.set_move(i,10),"exclusive moves and levels")
+		u.lv=5
+		b.stones[b.STONE[k]-12]=1
+		check(b.set_move(i,b.STONE[k]) and b.set_move(i,10) and b.set_move(i,b.signature(k)),"stone, level and signature swap")
+		b.assist=i
+		b.begin(true)
+		b.act("call",0)
+		check(b.cooldown["call"]>0,"new ally casts")
+	var loaded=Battle.new()
+	loaded.restore(b.export_data())
+	check(loaded.team==b.team and loaded.seen==b.seen,"new contracts survive loading")

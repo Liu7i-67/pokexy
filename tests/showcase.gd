@@ -1,7 +1,7 @@
 extends SceneTree
 
 # Offline specimen tour with an isolated collection. Does not unlock anything in a save.
-const KINDS=[0,8,1,9,2,4,5,6,7]
+const KINDS=[0,8,1,9,2,4,5,6,7,10,11,12,13,14,15,16,17,18,19]
 var scene
 var tick=0
 

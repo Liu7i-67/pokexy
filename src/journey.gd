@@ -3,10 +3,15 @@ extends RefCounted
 const CHAPTERS = ["枫溪古道","暮云山门","月下灵台","听泉竹海","白霜镜湖","九霄雷殿"]
 const RECOMMENDED = [Vector2i(1,5),Vector2i(6,10),Vector2i(11,15),Vector2i(16,20),Vector2i(21,25),Vector2i(26,30)]
 const SCENES = ["valley","gate","moon","spring","snow","summit"]
-const NAMES = ["青芽兽","夜翼蝠","玄岩王","焰灵","壶泉鲤","金钟龟","衔风鹤","霜月兔","花冠灵","震霄蝠"]
-const KINDS = ["bud","dusk","warden","ember","koi","bell","crane","frost","bloom","volt"]
-const RANGED_BASIC = [1,4,6,8,9]
-const ELEMENT = ["木","雷","土","火","水","金","风","冰","木","雷"]
+const NAMES = ["青芽兽","夜翼蝠","玄岩王","焰灵","壶泉鲤","金钟龟","衔风鹤","霜月兔","花冠灵","震霄蝠",
+	"炉背猬","瓦角犀","纸鸢鳐","金剪螳","莲盏蛙","竹笙鹿","冰帆豹","扇焰雀","雷鼓蟹","漏沙蛇"]
+const KINDS = ["bud","dusk","warden","ember","koi","bell","crane","frost","bloom","volt",
+	"emberhog","tilehorn","kite","mantis","lotus","reed","sail","fanbird","thunderclaw","sand"]
+const RANGED_BASIC = [1,4,6,8,9,
+	12,14,15,17,19]
+const ELEMENT = ["木","雷","土","火","水","金","风","冰","木","雷",
+	"火","土","风","金","水","木","冰","火","雷","土"]
+const FLYING = [1,6,9,12,17]
 const COLORS = {"木":"88e186","雷":"d4abff","土":"ffc480","火":"ff8463","水":"56d2ff","金":"ffe66c","风":"71efd3","冰":"a3deff"}
 const STRONG = {"金":"木","木":"土","土":"水雷","水":"火","火":"金冰","雷":"水风","风":"木","冰":"风"}
 const STORY = [
@@ -19,21 +24,35 @@ const STORY = [
 	"衔起竹叶试风，扇动双翼把雾送出山谷。",
 	"它用月牙冰杵捣碎湖冰，让小鱼透气。",
 	"头顶的花盘随日转动，花粉落处草木复苏。",
-	"以额冠接引雷霆，替山巅的古殿挡下天火。"]
-const BASE = [[7,8,5,4,6],[4,7,9,8,3],[10,4,2,8,10],[6,6,7,7,5],[6,9,6,6,5],[9,5,3,6,9],[5,7,10,7,4],[5,8,9,7,4],[9,10,6,7,8],[7,9,10,10,5]]
+	"以额冠接引雷霆，替山巅的古殿挡下天火。",
+	"背刺焙熟板栗，一抖身就爆得满地都是。",
+	"雨后用层叠的鼻角，把滑落的瓦片顶回屋檐。",
+	"尾带绷直时，渔人就知道该顺着哪股风回家。",
+	"月亮升起后，双镰咔嚓一声剪去树上枯枝。",
+	"清晨用莲盏接露，鼓起喉囊喂给赶路的小兽。",
+	"风穿过空心竹角，走散的小鹿循着笙声归来。",
+	"它在冰面张开背帆，幼崽就躲在背风处打盹。",
+	"雨停后它抖开热烘烘的尾屏，借给麻雀烘翅膀。",
+	"雷雨将至，它举起鼓钳敲响山门，催人避雨。",
+	"颈囊里的沙缓缓漏下，为过湖的小兽垫脚。"]
+const BASE = [[7,8,5,4,6],[4,7,9,8,3],[10,4,2,8,10],[6,6,7,7,5],[6,9,6,6,5],[9,5,3,6,9],[5,7,10,7,4],[5,8,9,7,4],[9,10,6,7,8],[7,9,10,10,5],
+	[6,5,6,8,5],[9,4,4,7,9],[4,8,10,7,4],[5,5,9,9,4],[7,9,5,5,6],[7,8,8,6,5],[8,6,6,7,7],[5,9,9,8,4],[8,5,4,9,8],[7,8,7,6,8]]
 const STAT = ["生命","法力","速度","攻击","防御"]
-const RATE = [0.64,0.55,0.16,0.39,0.48,0.38,0.32,0.27,0.22,0.12]
+const RATE = [0.64,0.55,0.16,0.39,0.48,0.38,0.32,0.27,0.22,0.12,
+	0.57,0.44,0.42,0.37,0.4,0.32,0.31,0.29,0.24,0.28]
 const TOKENS = ["凡","黄","玄","地","天"]
 const MULT = [1.0,1.5,2.0,5.0,100.0]
-const TALENT = [["新芽","春神"],["夜行","雷嗅"],["岩壁","山魂"],["余烬","心火"],["泉涌","沧浪"],["铜甲","金身"],["轻羽","追云"],["踏雪","月华"],["花雨","长生"],["鸣雷","天罚"]]
-const GIFT = [[0,1],[2,3],[4,0],[3,3],[1,2],[4,4],[2,1],[2,3],[0,4],[3,2]]
+const TALENT = [["新芽","春神"],["夜行","雷嗅"],["岩壁","山魂"],["余烬","心火"],["泉涌","沧浪"],["铜甲","金身"],["轻羽","追云"],["踏雪","月华"],["花雨","长生"],["鸣雷","天罚"],
+	["炭火","炉心"],["瓦盾","地脉"],["乘风","天游"],["快剪","流金"],["蓄露","莲心"],["轻蹄","长歌"],["厚脂","寒壁"],["暖羽","丹霞"],["甲壳","雷震"],["沙甲","流沙"]]
+const GIFT = [[0,1],[2,3],[4,0],[3,3],[1,2],[4,4],[2,1],[2,3],[0,4],[3,2],
+	[3,4],[4,0],[2,1],[3,2],[1,0],[2,1],[0,4],[1,3],[4,3],[4,2]]
 const WAVES = [
-	[[0,1,0],[0,4,0,1],[2]],
-	[[5,1,3],[1,0,5,3],[6,0]],
-	[[1,7,4],[7,1,6,0],[8,4]],
-	[[4,0,6,4],[8,5,4,6],[5,4,4]],
-	[[7,4,1,7],[2,7,6,4],[7,1,5]],
-	[[9,5,1,3],[8,6,7,5],[9,3,6]]]
+	[[0,1,0],[0,4,10,1],[2]],
+	[[5,12,3],[1,0,11,3],[6,0]],
+	[[1,7,13],[7,17,6,0],[8,4]],
+	[[4,15,6,14],[8,5,4,6],[5,4,4]],
+	[[7,4,1,16],[19,7,6,4],[7,1,5]],
+	[[9,18,1,3],[8,6,7,5],[9,3,6]]]
 const HINT = ["跳过震地，木系可破土甲","冰与雷能击落风鹤","金系破花冠，躲开落雷","用火克金，避开水弹","火克冰，闪避冰柱","用土系迎战雷殿之主"]
 const SLOTS = ["武器","防具","饰品","法宝"]
 const SETS = ["枫火","云霞","月影","碧波","霜华","天雷"]
@@ -41,16 +60,20 @@ const SUFFIX = ["刃","甲","佩"]
 const RELICS = ["枫火葫芦","云霞履","月影镜","碧波珠","霜华扇","天雷鼓"]
 const TRAITS = ["每 6 秒回复 8% 生命","闪避冷却缩短 30%","每波开始获得 2 秒护盾","战技只消耗 15 法力","战技命中减速敌群","战意积累提高 50%"]
 const GEAR_STAT = [3,4,0,1]
-# name, element, base damage, effect. 0..9 signature, 10..11 level, 12..19 stone.
+# name, element, base damage, effect. Keep saved move IDs stable. 10..11 level, 12..19 stone, others signature.
 const MOVES = [
 	["萌芽","木",38,"heal"],["电弧","雷",51,"chain"],["山镇","土",42,"guard"],
 	["炎弹","火",51,"bolt"],["涌泉","水",44,"heal"],["金鸣","金",44,"guard"],
 	["风羽","风",37,"fan"],["冰棱","冰",46,"slow"],["万花","木",57,"heal"],["霆怒","雷",69,"chain"],
 	["逐风","风",41,"fan"],["镇岳","土",56,"guard"],
 	["青藤","木",39,"heal"],["惊雷","雷",51,"chain"],["碎岩","土",58,"bolt"],["流火","火",42,"fan"],
-	["水镜","水",43,"guard"],["金针","金",62,"bolt"],["风刃","风",46,"fan"],["寒潮","冰",53,"slow"]]
+	["水镜","水",43,"guard"],["金针","金",62,"bolt"],["风刃","风",46,"fan"],["寒潮","冰",53,"slow"],
+	["爆栗","火",55,"bolt"],["镇瓦","土",43,"guard"],["分岚","风",36,"fan"],
+	["断枝","金",61,"bolt"],["甘露","水",42,"heal"],["春曲","木",47,"heal"],
+	["凝霜","冰",50,"slow"],["流霞","火",40,"fan"],["震鼓","雷",58,"chain"],["沙垒","土",48,"guard"]]
 const EFFECT = {"heal":"回复生命","chain":"连锁伤害","guard":"短暂无敌","bolt":"穿透重击","fan":"三向齐射","slow":"减速敌群"}
-const STONE = [12,13,14,15,16,17,18,19,12,13]
+const STONE = [12,13,14,15,16,17,18,19,12,13,
+	15,14,18,17,16,12,19,15,13,14]
 const MAX_LEVEL = 99
 const MAX_LUCK = 20
 const MARK_RATE = 0.10
@@ -94,6 +117,9 @@ var collected:int:
 			bits |= 1<<k
 		return bits
 
+func signature(k:int) -> int:
+	return k if k<10 else k+10
+
 func basic_style(k):
 	return "远程普攻" if k in RANGED_BASIC else "近战普攻"
 
@@ -115,7 +141,7 @@ func individual(kind:int) -> Dictionary:
 	return {"kind":kind,"lv":1,"xp":0,"iv":iv,"hidden":rng.randf()<.05,"size":size,
 		"scale":1.0+size*rng.randf_range(.10,.50),"boost":options[rng.randi()%options.size()] if size else -1,
 		"halo":Color.from_hsv(rng.randf(),.69,1).to_html(false) if holy else "",
-		"bless":rng.randi_range(0,4) if holy else -1,"move":kind,"learned":[],"worn":[-1,-1,-1,-1]}
+		"bless":rng.randi_range(0,4) if holy else -1,"move":signature(kind),"learned":[],"worn":[-1,-1,-1,-1]}
 
 func adopt(unit):
 	# Wild individuals and unclaimed marks have no luck roll until acquired.
@@ -224,18 +250,18 @@ func evolve(id):
 	if u.kind==1:
 		essence-=1
 	u.kind=next
-	u.move=next
+	u.move=signature(next)
 	if not seen.has(next):
 		seen.append(next)
 	return true
 
 func compatible(k,m):
-	if m<12:
+	if m<12 or m>=12+stones.size():
 		return false
 	return MOVES[m][1]==ELEMENT[k] or STRONG[ELEMENT[k]].contains(MOVES[m][1]) or (k+m)%3==0
 
 func allowed(u):
-	var list=[u.kind]
+	var list=[signature(u.kind)]
 	if u.lv>=2:
 		list.append(10)
 	if u.lv>=5:
@@ -319,6 +345,21 @@ func equip(who,idx):
 		item.owner=who
 		team[who].worn[slot]=idx
 	return true
+
+func sale_price(idx:int) -> int:
+	if idx<0 or idx>=gear.size() or gear[idx].owner!=-1:
+		return 0
+	var item=gear[idx]
+	var base=10+5*floori(item.id/4.0)
+	return base*(3 if item.id%4==3 else 1)+item.value-span(item.id)[0]
+
+func sell(idx:int) -> int:
+	var price=sale_price(idx)
+	if price>0:
+		# As in forging, preserve the indices in every team member's worn slots.
+		gear[idx].owner=-2
+		coins+=price
+	return price
 
 func temper_cost(item):
 	return 30+10*floori(item.id/4.0)
