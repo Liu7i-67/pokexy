@@ -1,6 +1,7 @@
 extends "res://src/game.gd"
 ## Menus share the battle canvas, so world and battle use the same safe area.
 var chart=preload("res://src/world_map.gd").new()
+var title_menu
 var islands=[]
 const AQUA=Color("83ead9")
 const MUTED=Color("accccf")
@@ -33,7 +34,55 @@ func _ready():
 	for scene in b.SCENES:
 		islands.append(load("res://art/island_"+scene+".png"))
 	super._ready()
+	if not readonly:
+		title_menu=preload("res://src/title_menu.gd").new()
+		add_child(title_menu)
 	chart.reveal(b.SCENES[b.stage])
+
+func start_journey(number:int,fresh:bool):
+	var battle=Battle.new()
+	var muted=false
+	if fresh:
+		if not saves.write_slot(number,battle,muted):
+			tell("无法写入存档，请检查可用空间")
+			return
+	else:
+		var entry=saves.read_slot(number)
+		if not entry.has("data"):
+			title_menu.home()
+			tell("存档无法读取，请选择其他存档")
+			return
+		if entry.legacy and not saves.backup_legacy(number):
+			tell("无法备份旧版存档，请检查可用空间")
+			return
+		battle.restore(entry.data)
+		muted=entry.quiet
+	activate(battle,number,muted)
+	result_delay=0
+	title_menu.slots.clear()
+	who=b.leader
+	region=b.stage
+	slot=0
+	pick=0
+	preview_until=-1.0
+	confirm_mark=false
+	chart.reset()
+	chart.reveal(b.SCENES[b.stage])
+	until=0
+	go("world")
+
+func save_game() -> bool:
+	if super.save_game():
+		return true
+	tell("保存失败，请检查可用空间")
+	return false
+
+func return_to_title():
+	if readonly or not save_game():
+		return
+	active_slot=0
+	go("title")
+	title_menu.home()
 
 func layout():
 	super.layout()
@@ -45,6 +94,10 @@ func clear_input():
 	chart.fingers.clear()
 
 func _input(event):
+	if mode=="title" and event is InputEventKey:
+		if event.pressed and not event.echo:
+			title_menu.key_pressed(event.keycode)
+		return
 	if mode!="world" or event is InputEventKey:
 		super._input(event)
 		return
@@ -143,6 +196,9 @@ func pager(n,y=682,x=130,w=385):
 	use_button("next","下页",x+w-120,y,120,60,false,page<n-1,23)
 
 func draw_screen():
+	if mode=="title":
+		title_menu.draw()
+		return
 	if mode not in ["world","pause","guide","win","loss","leave_prompt"] and bag_return=="":
 		pic("realm",pos(720,405),Vector2(maxf(2100,W),810))
 	match mode:
@@ -676,6 +732,9 @@ func help():
 		art(icons[i],x,y,59)
 		txt(tips[i],x+270,y,24)
 	menu_icon("audio","mute" if quiet else "sound",area(664,668,112,76))
+	if not readonly:
+		txt("当前存档  %d"%active_slot,355,706,25,MUTED)
+		use_button("title","保存并返回标题",937,668,310,76)
 
 func reward_icon(tag):
 	if tag=="经验丹":
@@ -771,6 +830,12 @@ func finish(won):
 	super.finish(won)
 
 func toggle_pause():
+	if mode=="title":
+		title_menu.back()
+		return
+	if mode=="world":
+		return_to_title()
+		return
 	if bag_return!="":
 		var previous=bag_return
 		bag_return=""
@@ -795,6 +860,12 @@ func toggle_pause():
 	buttons.clear()
 
 func action(key):
+	if mode=="title":
+		title_menu.action(key)
+		return
+	if key=="title" and mode=="help":
+		return_to_title()
+		return
 	if key=="gear" and mode in ["play","pause","guide"]:
 		key="bag"
 	if key!="contract":

@@ -1,8 +1,15 @@
 # 灵兽行记 · 六岛寻灵
 
-Godot 4.7.1 横屏动作冒险，当前试玩版为 0.7.0。适合 Android 横屏触控，也支持电脑键鼠。角色、关卡插画和战斗音效均在项目内制作。原始需求保留在 [设计文档](docs/设计.md)，具体规则与平衡参数见 [六岛玩法手册](docs/六岛玩法.md)。
+Godot 4.7.1 横屏动作冒险，当前源码版本为 0.8.0。适合 Android 横屏触控，也支持电脑键鼠。角色、关卡插画和战斗音效均在项目内制作。原始需求保留在 [设计文档](docs/设计.md)，具体规则与平衡参数见 [六岛玩法手册](docs/六岛玩法.md)。
 
-[下载 Android 试玩版](https://github.com/Liu7i-67/pokexy/releases/tag/v0.7.0) · [查看新版山海图](https://github.com/Liu7i-67/pokexy/releases/download/v0.7.0/world.png)
+[下载 Android 试玩版](https://github.com/Liu7i-67/pokexy/releases/latest) · [查看山海图](https://github.com/Liu7i-67/pokexy/releases/download/v0.7.0/world.png)
+
+## 标题界面
+
+- 首次游玩选「重新开始」，从六个槽位中选一个。选择已有存档后，还需按「确认覆盖」才会清除原进度。
+- 「继续游戏」显示主控灵兽、等级、关卡和保存时间。没有可用存档时按钮置灰。可用方向键和回车操作，或在选择存档时按数字键 1 至 6。
+- 在山海图按 Esc 或系统返回键，或点右上角问号，再点「保存并返回标题」，即可切换存档。
+- 「检查更新」按需查询 GitHub 最新正式版。发现新版后点「下载更新包」，系统浏览器会打开对应的 Android APK 下载链接。请使用相同签名的安装包覆盖安装，卸载会删除本地进度。
 
 ## 九兽绘卷
 
@@ -34,9 +41,9 @@ Godot 4.7.1 横屏动作冒险，当前试玩版为 0.7.0。适合 Android 横�
 
 ## 安装与存档
 
-- Release 中的 `LingShou-0.7.0.apk` 使用 Android Release 模板和试玩版调试签名，最低 API 24，含 arm64-v8a、armeabi-v7a 和 x86_64。可通过 Godot 导入源码根目录的 `project.godot` 后按 F5 运行。
-- 游戏使用本地存档 `user://journey.cfg`。菜单操作、暂停、退至后台和结算时保存。启动时返回山海图，战斗中断后从本关起点重新挑战。地面上未拾取的物品不会存档。
-- 0.5 和 0.6 存档可直接沿用。0.3 和 0.4 存档保留原等级和灵币，当前等级的经验与经验丹库存从零开始。旧版 0.2 存档首次读取时复制到 `journey.cfg.v02`。已有灵币、等级、伙伴和关卡解锁进度会迁移，旧版没有的个体数据在迁移时生成。建议使用相同签名覆盖安装，卸载会清除本地进度。
+- 试玩包使用 Android Release 模板和试玩版调试签名，最低 API 24，含 arm64-v8a、armeabi-v7a 和 x86_64。可通过 Godot 导入源码根目录的 `project.godot` 后按 F5 运行。
+- 1 号槽沿用 `user://journey.cfg`，其余槽位为 `user://journey_2.cfg` 至 `user://journey_6.cfg`。菜单操作、暂停、退至后台和结算时只保存当前槽位。继续游戏时返回山海图，战斗中断后从本关起点重新挑战。地面上未拾取的物品不会存档。
+- 0.5 至 0.7 存档可直接沿用。0.3 和 0.4 存档保留原等级和灵币，当前等级的经验与经验丹库存从零开始。旧版 0.2 存档首次读取时复制到 `journey.cfg.v02`。已有灵币、等级、伙伴和关卡解锁进度会迁移，旧版没有的个体数据在迁移时生成。
 - 本版已在桌面端运行战斗、地图交互和灵兽演示测试。Android 安装包已校验签名，尚未在实体手机上验证。
 
 ## 代码与素材
@@ -45,6 +52,7 @@ Godot 4.7.1 横屏动作冒险，当前试玩版为 0.7.0。适合 Android 横�
 - `src/journey.gd` 保存物种、属性、技能、契约、装备、奖励和迁移规则。
 - `src/battle.gd` 继承养成规则，处理每局的生成、物理、敌人行为、技能和结算。
 - `src/game.gd` 管理触控、音效、存档与战斗绘制。`src/atlas.gd` 是主场景脚本，管理世界和各功能页面。
+- `src/title_menu.gd` 绘制标题和选档界面，`src/save_slots.gd` 管理分槽读写，`src/release_check.gd` 检查 GitHub Releases。发布时同步修改项目版本号和 Android 版本配置，使用 `v主版本.次版本.修订号` 标签，附上同版本的 `LingShou-主版本.次版本.修订号.apk`。
 - `tools/treasures.py` 生成菜单、技能、装备、属性和掉落物的图集及对应索引，重绘时一起更新 `art/treasures.png`、`src/glyphs.gd`。`tools/court.py` 绘制战斗石台、檐柱宫灯、牌匾与状态栏。`tools/realm.py` 绘制菜单底图与战斗背景。九只灵兽的立绘、头像及动作图集由 `tools/fauna.py` 绘制，图鉴画卷由 `tools/journal.py` 绘制。用 `python tools/gallery.py` 导出九兽绘卷及独立素材包。已有资源可直接运行。可选的重绘脚本需要 Python、Pillow 和 resvg_py，从项目根目录运行。原有场景见 `tools/paint.py` 与 `tools/chapters.py`，焰灵单独使用 `tools/hero.py`，`tools/spirits.py` 兼容原命令并指向九兽绘制脚本，旧版按钮由 `buttons.py` 生成，音效和角色设定图分别由 `audio.py`、`folio.py` 生成。
 - 美术设计技能在 `.agents/skills/spirit-design/`。字体为 ZCOOL KuaiLe，授权见 `art/OFL.txt`。
 
@@ -56,13 +64,16 @@ Godot 4.7.1 横屏动作冒险，当前试玩版为 0.7.0。适合 Android 横�
 New-Item -ItemType Directory -Force build
 godot --headless --import
 godot --headless --script tests/regression.gd
+godot --headless --script tests/title.gd
+# 可选，联机核对 GitHub 版本和安装包链接，并截取标题界面
+godot --resolution 1440x810 --script tests/title.gd -- --online
 godot --resolution 1440x810 --script tests/preview.gd
 godot --resolution 1440x810 --script tests/menagerie.gd
 godot --fixed-fps 30 --write-movie build/showcase.avi --quit-after 740 --script tests/showcase.gd
 godot --fixed-fps 30 --write-movie build/demo.avi --quit-after 3200 --script tests/demo.gd
 godot --headless --export-debug Android build/LingShou-debug.apk
 # 在本地配置 Android 发布签名后执行
-godot --headless --export-release Android build/LingShou-0.7.0.apk
+godot --headless --export-release Android build/LingShou-0.8.0.apk
 ```
 
-测试和录像使用内存档。演示使用独立内存档，展示丢弃确认、结契、首关推进与拾取、装备和进化，再跳到第六关首领战展示战中换装。导出 Android 需匹配的导出模板、JDK 和 Android SDK。本次使用 JDK 17 与 Android SDK 36，商店发行另需正式签名。
+标题测试使用独立临时目录，其他测试和录像使用内存档。演示展示丢弃确认、结契、首关推进与拾取、装备和进化，再跳到第六关首领战展示战中换装。导出 Android 需匹配的导出模板、JDK 和 Android SDK。本次使用 JDK 17 与 Android SDK 36，商店发行另需正式签名。

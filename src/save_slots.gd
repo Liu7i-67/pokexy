@@ -1,0 +1,74 @@
+extends RefCounted
+
+const Journey = preload("res://src/journey.gd")
+const COUNT = 6
+var directory := "user://"
+
+func path(number:int) -> String:
+	assert(number>=1 and number<=COUNT)
+	# Slot one keeps the original file, including its pre-0.3 backup.
+	return directory.path_join("journey.cfg" if number==1 else "journey_%d.cfg"%number)
+
+func readable(data:Dictionary) -> bool:
+	for key in ["leader","assist","stage","unlocked","level","coins","pills","partner","collected"]:
+		if not data.get(key,0) is int:
+			return false
+	if data.get("stage",0) not in range(Journey.CHAPTERS.size()):
+		return false
+	if not data.has("team"):
+		return data.get("level") is int
+	if not data.team is Array or data.team.is_empty():
+		return false
+	for key in ["marks","gear","stars","tokens","stones","seen","catalog","claims"]:
+		if not data.get(key,[]) is Array:
+			return false
+	if data.get("leader",0)<0 or data.get("leader",0)>=data.team.size():
+		return false
+	if data.get("assist",-1)<-1 or data.get("assist",-1)>=data.team.size():
+		return false
+	if data.has("tokens") and data.tokens.size()<5:
+		return false
+	for item in data.get("gear",[]):
+		if not item is Dictionary or not item.get("id") is int or not item.get("value") is int:
+			return false
+	for u in data.team+data.get("marks",[]):
+		if not u is Dictionary or not u.has_all(["kind","lv","iv","hidden","boost","bless","worn","move"]):
+			return false
+		if u.kind not in range(Journey.KINDS.size()) or not u.lv is int or not u.get("xp",0) is int:
+			return false
+		if not u.iv is Array or u.iv.size()!=5 or not u.worn is Array or u.worn.size()!=4:
+			return false
+		for idx in u.worn:
+			if not idx is int or idx < -1 or idx>=data.get("gear",[]).size():
+				return false
+	return true
+
+func read_slot(number:int) -> Dictionary:
+	var file=path(number)
+	if not FileAccess.file_exists(file):
+		return {}
+	var cfg=ConfigFile.new()
+	if cfg.load(file)!=OK or not cfg.has_section("game"):
+		return {"invalid":true}
+	var legacy=not cfg.has_section_key("game","journey")
+	var data=cfg.get_value("game","journey",{})
+	if legacy:
+		for key in cfg.get_section_keys("game"):
+			data[key]=cfg.get_value("game",key)
+	if not data is Dictionary or not readable(data) or not cfg.get_value("game","quiet",false) is bool:
+		return {"invalid":true}
+	return {"data":data,"quiet":cfg.get_value("game","quiet",false),"legacy":legacy,
+		"date":Time.get_datetime_string_from_unix_time(FileAccess.get_modified_time(file)+Time.get_time_zone_from_system().bias*60,true).left(16)}
+
+func backup_legacy(number:int) -> bool:
+	var file=ProjectSettings.globalize_path(path(number))
+	return FileAccess.file_exists(file+".v02") or DirAccess.copy_absolute(file,file+".v02")==OK
+
+func write_slot(number:int,battle,quiet:bool) -> bool:
+	var file=ProjectSettings.globalize_path(path(number))
+	var cfg=ConfigFile.new()
+	cfg.set_value("game","journey",battle.export_data())
+	cfg.set_value("game","quiet",quiet)
+	if cfg.save(file+".tmp")!=OK:
+		return false
+	return DirAccess.rename_absolute(file+".tmp",file)==OK

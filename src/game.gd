@@ -2,20 +2,21 @@ extends Control
 
 const Battle = preload("res://src/battle.gd")
 const FONT = preload("res://art/ZCOOLKuaiLe-Regular.ttf")
-const SAVE = "user://journey.cfg"
 const GOLD = Color("ffdb80")
 const INK = Color("152337")
 const PAPER = Color("fff5d5")
 const KEYS = {KEY_J:"claw",KEY_K:"leap",KEY_SPACE:"leap",KEY_L:"dash",KEY_SHIFT:"dash",KEY_U:"flare",KEY_I:"call"}
 const Glyphs = preload("res://src/glyphs.gd")
 const ICON_SHEET = preload("res://art/treasures.png")
+var saves=preload("res://src/save_slots.gd").new()
+var active_slot := 0
 var b = Battle.new()
 var textures := {}
 var sounds := {}
 var channels := []
 var audio_id := 0
 var quiet := false
-var mode := "world"
+var mode := "title"
 var readonly=false
 var touch := {}
 var held := {}
@@ -51,32 +52,26 @@ func _ready():
 		add_child(player)
 		player.volume_db = -6
 		channels.append(player)
-	b.cue.connect(sound)
-	b.settled.connect(finish)
 	resized.connect(layout)
 	layout()
 	get_tree().quit_on_go_back = false
-	var cfg = ConfigFile.new()
-	if not readonly and cfg.load(SAVE)==OK:
-		var state=cfg.get_value("game","journey",{})
-		if state.is_empty() and cfg.has_section("game"):
-			for key in cfg.get_section_keys("game"):
-				state[key]=cfg.get_value("game",key)
-			DirAccess.copy_absolute(ProjectSettings.globalize_path(SAVE),ProjectSettings.globalize_path(SAVE+".v02"))
-		b.restore(state)
-		quiet=cfg.get_value("game","quiet",false)
+	if readonly:
+		mode="world"
+		activate(b,0,false)
+
+func activate(battle,number,muted):
+	b=battle
+	active_slot=number
+	quiet=muted
+	b.width=W
+	b.cue.connect(sound)
+	b.settled.connect(finish)
 	b.begin()
 
-func save_game():
-	if readonly:
-		return
-	var cfg=ConfigFile.new()
-	cfg.set_value("game","journey",b.export_data())
-	cfg.set_value("game","quiet",quiet)
-	if cfg.save(SAVE+".tmp")==OK:
-		var path=ProjectSettings.globalize_path(SAVE)
-		if DirAccess.rename_absolute(path+".tmp",path)!=OK:
-			push_error("存档替换失败")
+func save_game() -> bool:
+	if readonly or active_slot==0:
+		return true
+	return saves.write_slot(active_slot,b,quiet)
 
 func sound(key):
 	if quiet:
