@@ -1,0 +1,4 @@
+interface:
+  display_name: "灵兽行记 · 灵兽美术设计"
+  short_description: "从生物习性规划灵兽轮廓、配色、战斗动作与契约图鉴形象"
+  default_prompt: "使用 $spirit-design 为《灵兽行记》设计一只新灵兽，说明它的习性如何体现在造型、战斗和契约图鉴中。"
