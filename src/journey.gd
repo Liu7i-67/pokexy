@@ -42,10 +42,32 @@ const RATE = [0.64,0.55,0.16,0.39,0.48,0.38,0.32,0.27,0.22,0.12,
 	0.57,0.44,0.42,0.37,0.4,0.32,0.31,0.29,0.24,0.28]
 const TOKENS = ["凡","黄","玄","地","天"]
 const MULT = [1.0,1.5,2.0,5.0,100.0]
-const TALENT = [["新芽","春神"],["夜行","雷嗅"],["岩壁","山魂"],["余烬","心火"],["泉涌","沧浪"],["铜甲","金身"],["轻羽","追云"],["踏雪","月华"],["花雨","长生"],["鸣雷","天罚"],
+const TALENT = [["新芽","春神"],["夜行","雷嗅"],["岩壁","山魂"],["余烬","心火"],["泉涌","沧浪"],["铜甲","金身"],["轻羽","追云"],["踏雪","月华"],["花雨","长生"],["鸣雷","雷狱"],
 	["炭火","炉心"],["瓦盾","地脉"],["乘风","天游"],["快剪","流金"],["蓄露","莲心"],["轻蹄","长歌"],["厚脂","寒壁"],["暖羽","丹霞"],["甲壳","雷震"],["沙甲","流沙"]]
-const GIFT = [[0,1],[2,3],[4,0],[3,3],[1,2],[4,4],[2,1],[2,3],[0,4],[3,2],
-	[3,4],[4,0],[2,1],[3,2],[1,0],[2,1],[0,4],[1,3],[4,3],[4,2]]
+const TALENT_EFFECT = {
+	"新芽":"击杀回复6%生命", "春神":"每波开场回复15%生命",
+	"夜行":"吸取实际伤害的8%为生命", "雷嗅":"雷击向另一敌人传导40%伤害",
+	"岩壁":"受到的伤害降低18%", "山魂":"法力抵伤，最多抵消一半",
+	"余烬":"火系伤害提高18%", "心火":"战技全转火，火伤提高25%",
+	"泉涌":"命中额外回复4法力", "沧浪":"战技全转水，耗蓝减半",
+	"铜甲":"受击向最近敌人反震金伤", "金身":"每波开场额外无敌3秒",
+	"轻羽":"空中普攻增伤35%", "追云":"可三段跳，闪避冷却减半",
+	"踏雪":"闪避时敌群减速1秒", "月华":"对减速或定身目标增伤50%",
+	"花雨":"施放战技回复5%生命", "长生":"每场首次致命伤后回生35%",
+	"鸣雷":"克制命中额外获得10战意", "雷狱":"战技全转雷，连锁威力翻倍",
+	"炭火":"第三击溅射周围敌人40%伤害", "炉心":"受击获得30战意并刷新战技",
+	"瓦盾":"满血时受伤减半", "地脉":"第三击命中获得0.6秒护盾",
+	"乘风":"风刃折返保留全部威力", "天游":"战技全转风，三刃齐发并折返",
+	"快剪":"第三击无视防御", "流金":"生命低于四成的目标受双倍伤害",
+	"蓄露":"战技少消耗8法力", "莲心":"满蓝施法回血12%并护身2秒",
+	"轻蹄":"命中缩短闪避冷却0.2秒", "长歌":"命中缩短召唤冷却0.6秒",
+	"厚脂":"火与冰系来伤减半", "寒壁":"受击冻结周围小怪1.5秒",
+	"暖羽":"完美闪避回复10%生命", "丹霞":"击杀引爆火羽，波及附近敌人",
+	"甲壳":"对霸体敌人增伤45%", "雷震":"完美闪避刷新召唤并蓄满战意",
+	"沙甲":"受击令敌群减速2秒", "流沙":"命中缩短战技冷却0.4秒"
+}
+const CONVERT = {"心火":"火","沧浪":"水","雷狱":"雷","天游":"风"}
+const NICK_LIMIT=6
 const WAVES = [
 	[[0,1,0],[0,4,10,1],[2]],
 	[[5,12,3],[1,0,11,3],[6,0]],
@@ -82,15 +104,17 @@ const STONE = [12,13,14,15,16,17,18,19,12,13,
 	15,14,18,17,16,12,19,15,13,14]
 const MAX_LEVEL = 99
 const MAX_LUCK = 20
-const MARK_RATE = 0.10
+const MARK_RATE = 0.07
 const DRAW_COST = 50
 # The menu and the roll share weights out of 100.
 const PRIZES = [
+	{"type":"coin","name":"灵币 ×20","icon":"coin","weight":15},
+	{"type":"fusion","name":"融灵石","icon":"fusion","weight":10},
 	{"type":"plan","name":"锻造图纸","icon":"book","weight":10},
-	{"type":"pill","name":"经验丹","icon":"pill","weight":26},
-	{"type":"stone","name":"随机技能石","icon":"stone0","weight":20},
-	{"type":"gear","name":"凡阶装备","icon":"gear0","weight":20},
-	{"type":"token","name":"玄令","icon":"token2","weight":14,"rank":2},
+	{"type":"pill","name":"经验丹","icon":"pill","weight":17},
+	{"type":"stone","name":"随机技能石","icon":"stone0","weight":14},
+	{"type":"gear","name":"凡阶装备","icon":"gear0","weight":14},
+	{"type":"token","name":"玄令","icon":"token2","weight":10,"rank":2},
 	{"type":"token","name":"地令","icon":"token3","weight":8,"rank":3},
 	{"type":"token","name":"天令","icon":"token4","weight":2,"rank":4}]
 const PILL_XP = 90
@@ -118,7 +142,8 @@ const PERKS=[
 	["涅槃","击杀恢复 6% 生命和 10 战意"]]
 var plans=[0,0,0,0,0]
 var ore=0
-const SAVE_KEYS = ["plans","ore","stardust","star_ranks","void_best","pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","coins","stage","unlocked","cleared","essence","wins"]
+var fusion_stones=0
+const SAVE_KEYS = ["fusion_stones","plans","ore","stardust","star_ranks","void_best","pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","coins","stage","unlocked","cleared","essence","wins"]
 var rng = RandomNumberGenerator.new()
 var coins := 0
 var pills := 0
@@ -209,7 +234,66 @@ func remove_units(indices:Array) -> bool:
 	return true
 
 func release_unit(index:int) -> bool:
-	return team.size()>1 and remove_units([index])
+	if team.size()<=1 or not remove_units([index]):
+		return false
+	fusion_stones+=1
+	return true
+
+func display_name(u):
+	var nickname=u.get("nickname","")
+	return nickname if nickname!="" else NAMES[u.kind]
+
+func rename_unit(index:int,value:String):
+	if index<0 or index>=team.size():
+		return
+	var nickname=value.strip_edges().left(NICK_LIMIT)
+	if nickname.is_empty():
+		team[index].erase("nickname")
+	else:
+		team[index].nickname=nickname
+
+func fusion_cost(a:int,b:int) -> Dictionary:
+	if a==b or mini(a,b)<0 or maxi(a,b)>=team.size() or team[a].kind!=team[b].kind:
+		return {}
+	var special=int(form(team[a])!="")+int(form(team[b])!="")
+	return {"coins":100+100*special,"stones":2+2*special}
+
+func fuse(a:int,b:int) -> int:
+	var price=fusion_cost(a,b)
+	if price.is_empty() or coins<price.coins or fusion_stones<price.stones:
+		return -1
+	var u=team[a]
+	var v=team[b]
+	for i in 5:
+		if rng.randi_range(0,1):
+			u.iv[i]=v.iv[i]
+	if v.lv>u.lv or (v.lv==u.lv and v.xp>u.xp):
+		u.lv=v.lv
+		u.xp=v.xp
+	# Size is exclusive. The halo and its blessing form an independent pair.
+	if v.size!=0 and (u.size==0 or rng.randi_range(0,1)):
+		u.size=v.size
+		u.scale=v.scale
+		u.boost=v.boost
+	if v.bless>=0 and (u.bless<0 or rng.randi_range(0,1)):
+		u.bless=v.bless
+		u.halo=v.halo
+	u.hidden=u.hidden or v.hidden
+	u.luck=maxi(u.luck,v.luck)
+	for m in v.learned:
+		if m not in u.learned:
+			u.learned.append(m)
+	coins-=price.coins
+	fusion_stones-=price.stones
+	# The merged unit takes the higher priority slot if either was deployed.
+	if leader==b:
+		leader=a
+		if assist==a:
+			assist=-1
+	elif assist==b and leader!=a:
+		assist=a
+	remove_units([b])
+	return a-int(b<a)
 
 func star_cost(i:int) -> int:
 	return 5+star_ranks[i]*3
@@ -232,6 +316,7 @@ func restore(data:Dictionary) -> bool:
 	pills=0
 	plans=[0,0,0,0,0]
 	ore=0
+	fusion_stones=0
 	if data.has("team") and not data.team.is_empty():
 		for key in SAVE_KEYS:
 			if data.has(key):
@@ -267,7 +352,7 @@ func restore(data:Dictionary) -> bool:
 	return migrated
 
 func form(unit):
-	return ("圣" if unit.bless>=0 else "")+("巨灵" if unit.size>0 else ("玲珑" if unit.size<0 else ""))
+	return ("巨灵" if unit.size>0 else ("玲珑" if unit.size<0 else ""))+("圣" if unit.bless>=0 else "")
 
 func form_info(u):
 	var details=[]
@@ -277,18 +362,32 @@ func form_info(u):
 		details.append("圣光 "+STAT[u.bless]+" +50%")
 	return "    ".join(details) if details else "普通形态   ·   "+ELEMENT[u.kind]+"系"
 
-func talent(unit):
-	var n=int(unit.hidden)
-	return ("隐 · " if unit.hidden else "")+TALENT[unit.kind][n]+"   "+STAT[GIFT[unit.kind][n]]+(" +25%" if n else " +10%")
+func gift(u):
+	return TALENT[u.kind][int(u.hidden)]
+
+func talent(u):
+	var key=gift(u)
+	return ("隐 · " if u.hidden else "")+key+"   "+TALENT_EFFECT[key]
+
+func effective_move(u,id):
+	var key=gift(u)
+	if not CONVERT.has(key):
+		return MOVES[id]
+	var move=MOVES[id].duplicate()
+	move[1]=CONVERT[key]
+	if key=="天游":
+		move[3]="fan"
+	elif key=="雷狱":
+		move[3]="chain"
+	elif move[3]=="chain" and move[1]!="雷":
+		move[3]="bolt"
+	return move
 
 func stats(unit,owned=true) -> Array:
 	var scores=[]
-	var boost=GIFT[unit.kind][int(unit.hidden)]
 	for i in 5:
 		var points=BASE[unit.kind][i]*2+unit.iv[i]
 		var v=[78,52,325,5,0][i]+points*[3,2,5,.78,.39][i]+(unit.lv-1)*[13,4,4,3,1][i]
-		if boost==i:
-			v*=1.25 if unit.hidden else 1.10
 		if unit.boost==i:
 			v*=1.3
 		if unit.bless==i:
@@ -608,28 +707,32 @@ func drops(u,boss):
 	var k=u.kind
 	if form(u)!="" or rng.randf()<drop_rate(MARK_RATE):
 		items.append({"type":"mark","unit":u.duplicate(true)})
-	if rng.randf()<drop_rate(.28 if boss else .045):
+	if rng.randf()<drop_rate(.15 if boss else .025):
+		items.append({"type":"fusion"})
+	if rng.randf()<drop_rate(.20 if boss else .032):
 		items.append(roll_plan())
-	if boss or rng.randf()<drop_rate(.26):
+	if boss or rng.randf()<drop_rate(.18):
 		items.append({"type":"ore","count":3 if boss else 1})
 	# The five token tiers are mutually exclusive. Scale every cumulative
 	# threshold by the same factor to preserve their relative weights.
 	var roll=rng.randf()
 	for i in 5:
-		if roll<drop_rate([.002,.012,.047,.13,.34][i]):
+		if roll<drop_rate([.0015,.009,.034,.094,.244][i]):
 			items.append({"type":"token","rank":4-i})
 			break
-	var stone_rate=drop_rate(.60 if boss else .14)
+	var stone_rate=drop_rate(.42 if boss else .10)
 	if stone_rate>=1.0 or rng.randf()<stone_rate:
 		items.append({"type":"stone","move":STONE[k]})
-	if boss or rng.randf()<drop_rate(.09):
+	if boss or rng.randf()<drop_rate(.065):
 		items.append({"type":"gear","item":roll_item(stage*4+rng.randi_range(0,2))})
-	if boss and stage>=1 and rng.randf()<drop_rate(.35):
+	if boss and stage>=1 and rng.randf()<drop_rate(.25):
 		items.append({"type":"essence"})
 	return items
 
 func loot_name(drop):
 	match drop.type:
+		"fusion": return "融灵石"
+		"coin": return "灵币 ×%d"%drop.count
 		"pill": return "经验丹"
 		"plan": return TOKENS[drop.rank]+"阶图纸"
 		"ore": return "灵铁"
@@ -645,6 +748,7 @@ func collect(drop,track_haul=true):
 		"coin":
 			coins+=drop.count
 			return
+		"fusion": fusion_stones+=1
 		"plan": plans[drop.rank]+=1
 		"ore": ore+=drop.count
 		"pill": pills+=1
@@ -672,6 +776,8 @@ func roll_prize() -> Dictionary:
 		if roll>0:
 			continue
 		match prize.type:
+			"coin": return {"type":"coin","count":20}
+			"fusion": return {"type":"fusion"}
 			"plan": return roll_plan()
 			"pill": return {"type":"pill"}
 			"stone": return {"type":"stone","move":12+rng.randi_range(0,stones.size()-1)}

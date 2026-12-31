@@ -28,6 +28,7 @@ const VOID_KEYS=["rift","wave","hp","mp","phase","hero","face","vy","jumps","das
 	"step","attack_window","swing","swing_face","shot_face","recoil","trap_time","start_level","ally_start","hp_carry"]
 var rift={}
 var pending_run={}
+var revived=false
 var hp_carry=0.0
 var ally_start=0
 var tower_level=1
@@ -113,7 +114,14 @@ func relic(region):
 	return false
 
 func cost():
-	return 15 if relic(3) else 25
+	return skill_cost(primary())
+
+func skill_cost(unit):
+	var base=15 if relic(3) else 25
+	match gift(unit):
+		"蓄露": return base-8
+		"沧浪": return ceili(base*.5)
+	return base
 
 # Local emission anchors relative to each 220-unit figure's foot pivot.
 const EMIT=[Vector2(123,-79),Vector2(126,-112),Vector2(148,-73),Vector2(145,-68),
@@ -160,7 +168,7 @@ func primary():
 	return team[leader]
 
 func spell():
-	return MOVES[primary().move]
+	return effective_move(primary(),primary().move)
 
 func loadout_stats(unit,in_battle):
 	var result=stats(unit)
@@ -189,6 +197,7 @@ func begin(endless=false,chaos=false):
 		counts.resize(CARDS.size())
 		counts.fill(0)
 		rift={"cards":counts,"choices":[],"dust":0,"items":0,"lost":[],"new_team":false}
+	revived=false
 	hp_carry=0.0
 	ally_start=team[assist].lv if assist>=0 else 0
 	tower=endless and not chaos
@@ -257,7 +266,7 @@ func export_data() -> Dictionary:
 	if not pending_run.is_empty():
 		data.run=pending_run.duplicate(true)
 	elif in_void() and not ended:
-		var run={"width":width,"foes":foes,"traps":traps,"shots":shots}
+		var run={"revived":revived,"width":width,"foes":foes,"traps":traps,"shots":shots}
 		for key in VOID_KEYS:
 			run[key]=get(key)
 		data.run=run.duplicate(true)
@@ -277,6 +286,7 @@ func resume_run():
 	if pending_run.is_empty():
 		return false
 	var run=pending_run
+	revived=run.get("revived",false)
 	pending_run={}
 	for key in VOID_KEYS:
 		set(key,run[key])
@@ -324,7 +334,7 @@ func swap_roles():
 				var fraction=float(f.hp)/f.max
 				scale_void_enemy(f)
 				f.hp=maxi(1,roundi(fraction*f.max))
-	effect(hero-Vector2(0,151),"label",.72,NAMES[primary().kind]+" 出战")
+	effect(hero-Vector2(0,151),"label",.72,display_name(primary())+" 出战")
 	cue.emit("jump")
 	return true
 
@@ -442,6 +452,9 @@ func spawn(part=0):
 	phase=Phase.FIGHT
 	ready=false
 	grace=maxf(grace,(2.0 if relic(2) else 1.15)+card_count(10))
+	match gift(primary()):
+		"春神": heal_player(.15*max_hp)
+		"金身": grace+=3
 	var types: Array = endless_wave() if tower or in_void() else WAVES[stage][wave]
 	var extra=patrol() and pack==(0 if wave==2 else 1)
 	if extra:
@@ -508,7 +521,7 @@ func award_xp(boss):
 		effect(hero-Vector2(0,178),"xp",.69,ally_gain)
 
 func special(u,ally=false):
-	var skill=MOVES[u.move]
+	var skill=effective_move(u,u.move)
 	var a=loadout_stats(u,true) if in_void() else stats(u)
 	var k=skill[3]
 	if k=="heal":
@@ -525,7 +538,7 @@ func special(u,ally=false):
 		for f in foes:
 			if f.hp>0:
 				effect(foe_center(f),"impact",.46,skill[1])
-				strike(f,power,true,skill[1])
+				strike(f,power,true,skill[1],true,gift(u))
 
 func effect(pos: Vector2, kind: String, duration: float, data = "", angle = 0.0, tag = ""):
 	# Group simultaneous rewards and hits so a full-screen attack stays legible.
@@ -571,17 +584,19 @@ func fire_forward(axis,basic):
 	if basic:
 		shots.append({"p":origin,"v":dir*1060,"life":.78,"good":true,"element":ELEMENT[u.kind],
 			"muzzle":basic_tip(u.kind,step,hero,face,166*u.scale),
-			"basic":step,"power":attributes[3],"airborne":jumps>0,"face":face,"start_x":hero.x})
+			"gift":gift(u),"basic":step,"power":attributes[3],"airborne":jumps>0,"face":face,"start_x":hero.x})
 	else:
 		var move=spell()
-		var chain_power=roundi((attributes[3] if in_void() else stats(u)[3])*.78) if move[3]=="chain" else 0
+		var key=gift(u)
+		var chain_power=0
+		if move[1]=="雷":
+			chain_power=roundi(attributes[3]*.78)*(2 if key=="雷狱" else 1)
 		effect(origin,"cast",.33,move[1],face)
 		for angle in ([-.29,0.0,.29] if move[3]=="fan" else [0.0]):
 			shots.append({"p":origin,"v":dir.rotated(angle)*915,"start_x":hero.x,"face":face,
-				"good":true,"hits":[],"life":2.6,"element":move[1],"power":int(move[2]+attributes[3]*.81),
+				"good":true,"gift":key,"hits":[],"life":2.6,"element":move[1],"power":int(move[2]+attributes[3]*.81),
 				"chain_power":chain_power,"center":angle==0.0,"returning":false})
-		if not chain_power:
-			special(u)
+		special(u)
 	cue.emit("fire")
 
 # Cover the space between the caster and muzzle once, without hitting behind them.
@@ -591,10 +606,16 @@ func shot_distance(s,f):
 	var ahead=maxf(0,(f.x-s.p.x)*s.face)
 	return Vector2(ahead,f.y-72-s.p.y).length()
 
-func basic_hit(f,hit_step,attack,airborne,direction,element=""):
+func basic_hit(f,hit_step,attack,airborne,direction,element="",key=""):
+	if f.hp<=0:
+		return
+	if key=="":
+		key=gift(primary())
 	var pursuit=airborne and (f.lift>0 or f.flying)
 	var power=[0,1,5,18][hit_step]+attack
-	strike(f,roundi(power*1.35) if pursuit else power,hit_step==3 or pursuit,element)
+	if key=="轻羽" and airborne:
+		power=roundi(power*1.35)
+	strike(f,roundi(power*1.35) if pursuit else power,hit_step==3 or pursuit,element,true,key,hit_step)
 	if armored(f):
 		return
 	if f.hp>0 and hit_step==3 and not airborne and not f.boss and not f.flying and f.lift<=0:
@@ -625,7 +646,7 @@ func act(key: String, axis: float):
 		grace = maxf(grace,0.32)
 		cue.emit("slash")
 	elif key == "leap":
-		if jumps == 2:
+		if jumps >= (3 if gift(primary())=="追云" else 2):
 			return
 		vy = -695 if jumps == 0 else -575
 		jumps += 1
@@ -653,6 +674,12 @@ func act(key: String, axis: float):
 		if mp < cost():
 			effect(hero-Vector2(0,198),"label",0.65,"灵力不足")
 			return
+		match gift(primary()):
+			"花雨": heal_player(max_hp*.05)
+			"莲心":
+				if mp>=max_mp:
+					heal_player(max_hp*.12)
+					grace=maxf(grace,2.0)
 		mp -= cost()
 		fire_forward(axis,false)
 	elif key == "call":
@@ -672,17 +699,20 @@ func act(key: String, axis: float):
 			special(team[assist],true)
 		if burst and partner>=0:
 			var first=spell()[1]
-			var second=MOVES[team[assist].move][1]
+			var second=effective_move(team[assist],team[assist].move)[1]
 			effect(hero-Vector2(0,95),"burst",.69,[first,second])
 			effect(Vector2(width*.5,189),"notice",1.18,first+" · "+second+"   双灵合鸣")
 			for f in foes:
 				strike(f,58+attributes[3],true,first)
-				strike(f,50+loadout_stats(team[assist],in_void())[3],true,second)
+				strike(f,50+loadout_stats(team[assist],in_void())[3],true,second,true,gift(team[assist]))
 			shake=10
 	cooldown[key] = REUSE[key]*(.6 if key=="dash" and blessing==1 else 1.0)*(.7 if key=="dash" and relic(1) else 1.0)
 
 	if key=="dash":
 		cooldown.dash*=pow(.82,card_count(9))
+		match gift(primary()):
+			"踏雪": slow=maxf(slow,1.0)
+			"追云": cooldown.dash*=.5
 	if key=="flare" and in_void():
 		cooldown.flare*=pow(.85,rift.cards[4])
 	if key=="claw" and frenzy>0:
@@ -753,15 +783,64 @@ func trigger_perks(f,pos,damage):
 			if other.hp>0 and pos.distance_to(foe_center(other))<=220:
 				strike(other,roundi(attributes[3]*blast),false,"火",false)
 
-func strike(f: Dictionary, amount: int, strong: bool, elem="",direct=true):
+# Projectiles remember their caster even if the player swaps before impact.
+# Secondary hits don't trigger talents again or generate a second kill.
+func on_talent_hit(key,f,pos,dealt,mult,hit_step):
+	match key:
+		"新芽":
+			if f.hp<=0:
+				heal_player(.06*max_hp)
+		"夜行": heal_player(.08*dealt)
+		"泉涌": mp=minf(max_mp,mp+4)
+		"鸣雷":
+			if mult>1 and frenzy<=0:
+				energy=mini(100,energy+10)
+		"地脉":
+			if hit_step==3:
+				grace=maxf(grace,.6)
+		"轻蹄": cooldown.dash=maxf(0,cooldown.dash-.2)
+		"长歌": cooldown.call=maxf(0,cooldown.call-.6)
+		"流沙": cooldown.flare=maxf(0,cooldown.flare-.4)
+		"雷嗅":
+			for other in foes:
+				if other!=f and other.hp>0:
+					effect(pos,"arc",.33,foe_center(other)-pos)
+					strike(other,roundi(dealt*.4),false,"雷",false)
+					break
+		"炭火","丹霞":
+			if (key=="炭火" and hit_step==3) or (key=="丹霞" and f.hp<=0):
+				effect(pos,"nova",.43)
+				var blast=roundi(dealt*.4) if key=="炭火" else roundi(f.max*.25)
+				for other in foes:
+					if other!=f and other.hp>0 and pos.distance_to(foe_center(other))<=220:
+						strike(other,blast,false,"火",false)
+
+func strike(f: Dictionary, amount: int, strong: bool, elem="",direct=true,key="",hit_step=0):
 	if ended or f.hp <= 0:
 		return
 	if elem=="":
 		elem=ELEMENT[primary().kind]
+	if direct and key=="":
+		key=gift(primary())
 	var mult=factor(elem,ELEMENT[f.kind])
-	amount=maxi(1,roundi((amount*(1.25 if frenzy>0 else 1.0)-f.stats[4]*.33)*mult))
+	var defense=0 if key=="快剪" and hit_step==3 else f.stats[4]*.33
+	var controlled=f.get("bind",0)>0 or (slow>0 and not armored(f))
+	amount=maxi(1,roundi((amount*(1.25 if frenzy>0 else 1.0)-defense)*mult))
 	register_hit(f)
 	var power=1.0
+	match key:
+		"余烬","心火":
+			if elem=="火":
+				power*=1.18 if key=="余烬" else 1.25
+		"月华":
+			if controlled:
+				power*=1.5
+		"流金":
+			if f.hp*5<f.max*2:
+				power*=2
+		"甲壳":
+			if armored(f):
+				power*=1.45
 	if armored(f):
 		power*=.60*(1+.40*card_count(12))
 	if hp*2<max_hp:
@@ -793,6 +872,8 @@ func strike(f: Dictionary, amount: int, strong: bool, elem="",direct=true):
 	shake = 5 if strong else 2
 	cue.emit("hit")
 	if direct:
+		if key!="雷嗅" or elem=="雷":
+			on_talent_hit(key,f,pos,dealt,mult,hit_step)
 		trigger_perks(f,pos,dealt)
 	if f.hp <= 0:
 		kills+=1
@@ -897,6 +978,11 @@ func hurt(amount:int, elem="", attack=19):
 	if grace>0:
 		if dash>0 and not perfect:
 			perfect=true
+			match gift(primary()):
+				"暖羽": heal_player(.1*max_hp)
+				"雷震":
+					cooldown.call=0
+					energy=100
 			heal_player(.08*max_hp*card_count(14))
 			mp=minf(max_mp,mp+25)
 			cooldown.flare=0.0
@@ -910,7 +996,37 @@ func hurt(amount:int, elem="", attack=19):
 	recoil = 0.14
 	var mult=factor(elem,ELEMENT[primary().kind]) if elem!="" else 1.0
 	amount=maxi(2,roundi((amount+difficulty*2+attack*.25-attributes[4]*.5)*mult*(1.33 if trial else 1.0)))
+	var key=gift(primary())
+	match key:
+		"岩壁": amount=roundi(amount*.82)
+		"山魂":
+			var absorbed=mini(floori(mp),floori(amount*.5))
+			mp-=absorbed
+			amount-=absorbed
+		"瓦盾","厚脂":
+			if (key=="瓦盾" and hp==max_hp) or (key=="厚脂" and elem in ["火","冰"]):
+				amount=ceili(amount*.5)
+		"炉心":
+			energy=mini(100,energy+30)
+			cooldown.flare=0
+		"沙甲": slow=maxf(slow,2.0)
+		"寒壁":
+			for f in foes:
+				if f.hp>0 and not f.boss and not armored(f) and hero.distance_to(foe_center(f))<=300:
+					f.bind=1.5
+					f.bound_by="冰"
+					effect(foe_center(f),"impact",.46,"冰")
 	hp=maxi(0,hp-amount)
+	if hp==0 and key=="长生" and not revived:
+		revived=true
+		heal_player(.35*max_hp)
+		grace=2.0
+		effect(hero-Vector2(0,212),"label",1.0,"长生 · 花开再世")
+	if hp>0 and key=="铜甲":
+		var target=nearest()
+		if target!=null:
+			effect(foe_center(target),"impact",.46,"金")
+			strike(target,amount,false,"金",false)
 	shake=9
 	effect(hero-Vector2(0,165),"hurt",.65,"-"+str(amount))
 	cue.emit("hurt")
@@ -919,7 +1035,7 @@ func hurt(amount:int, elem="", attack=19):
 		if in_void():
 			for id in [leader,assist]:
 				if id>=0:
-					rift.lost.append(NAMES[team[id].kind]+" Lv.%d"%team[id].lv)
+					rift.lost.append(display_name(team[id])+" Lv.%d"%team[id].lv)
 			rift.new_team=team.size()==rift.lost.size()
 			remove_units([leader,assist])
 		settled.emit(false)
@@ -932,7 +1048,8 @@ func skill_hit(s,f):
 	var first=s.hits.is_empty()
 	s.hits.append(f.seed)
 	effect(at,"impact",.46,s.element)
-	strike(f,s.power,true,s.element)
+	var key=s.get("gift",gift(primary()))
+	strike(f,s.power,true,s.element,true,key)
 	if relic(4):
 		slow=maxf(slow,1.0)
 	match s.element:
@@ -943,13 +1060,13 @@ func skill_hit(s,f):
 						continue
 					if other!=f:
 						effect(at,"arc",.33,foe_center(other)-at)
-					strike(other,s.chain_power,true,s.element)
+					strike(other,s.chain_power,true,s.element,true,key)
 		"火":
 			if first and s.center:
 				effect(at,"nova",.43)
 				for other in foes:
 					if other.hp>0 and foe_center(other).distance_to(at)<=175:
-						strike(other,roundi(s.power*.25),true,s.element)
+						strike(other,roundi(s.power*.25),true,s.element,true,key)
 		"水":
 			if first:
 				var gain_mp=mini(8,max_mp-int(mp))
@@ -971,6 +1088,7 @@ func skill_hit(s,f):
 			if f.hp>0:
 				f.sword_delay=.34
 				f.sword_power=roundi(s.power*.4)
+				f.sword_gift=key
 
 func update_foe(f: Dictionary, dt: float):
 	f.hurt = maxf(0,f.hurt-dt)
@@ -979,7 +1097,7 @@ func update_foe(f: Dictionary, dt: float):
 		f.sword_delay-=dt
 		if f.sword_delay<=0:
 			effect(foe_center(f),"impact",.4,"金")
-			strike(f,f.sword_power,true,"金")
+			strike(f,f.sword_power,true,"金",true,f.get("sword_gift",""))
 			if f.hp<=0:
 				return
 	if f.get("bind",0)>0:
@@ -1171,20 +1289,21 @@ func tick(dt: float, axis: float, attacking: bool):
 					victim=f
 					closest=distance
 			if victim!=null:
-				basic_hit(victim,s.basic,s.power,s.airborne,s.face,s.element)
+				basic_hit(victim,s.basic,s.power,s.airborne,s.face,s.element,s.get("gift",""))
 				s.life=0
 		elif s.good:
 			for f in foes:
 				if f.hp>0 and not s.hits.has(f.seed) and shot_distance(s,f) < (140 if f.boss else 96):
 					skill_hit(s,f)
 			# The middle wind blade turns once and can strike each foe again.
-			if s.element=="风" and s.center and not s.returning and (s.p.x<=20 or s.p.x>=width-20):
+			if s.element=="风" and (s.center or s.get("gift")=="天游") and not s.returning and (s.p.x<=20 or s.p.x>=width-20):
 				s.p.x=clampf(s.p.x,0,width)
 				s.returning=true
 				s.hits.clear()
 				s.face*=-1
 				s.v=-s.v
-				s.power=roundi(s.power*.45)
+				if s.get("gift")!="乘风":
+					s.power=roundi(s.power*.45)
 				s.life=width/915.0+.1
 		elif s.p.distance_to(hero-Vector2(0,73)) < 67:
 			hurt(11,s.element,s.power)

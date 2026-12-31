@@ -1,7 +1,28 @@
 extends Node
 ## Drawn on the same canvas as the map, with its touch targets and safe area.
 const ReleaseCheck=preload("res://src/release_check.gd")
-const OPTIONS=["continue","new_game","update"]
+const OPTIONS=["continue","new_game","update","history"]
+const AUTHOR_URL="https://b23.tv/F81lkVx"
+# Beijing time. Use the APK build time for builds without a GitHub release.
+const HISTORY=[
+	["0.15.0","2027-01-01 01:58","重做 40 项天赋，开放融灵台与昵称。调整掉落、抽奖和升阶入口。"],
+	["0.14.0","2027-01-01 01:25","开放五阶锻造和装备词条，六岛增加援军，连击会触发敌人霸体。"],
+	["0.13.0","2027-01-01 00:47","开放混沌虚空和星痕修炼，支持战中换位、御兽放生。"],
+	["0.12.0","2026-12-31 23:30","八系战技各有命中效果，法宝获得五行属性，装备新增随机词条。"],
+	["0.11.0","2026-12-31 23:01","为 20 种灵兽分别制作三段普攻，在灵兽志可慢放连招。"],
+	["0.10.0","2026-12-31 18:28","开放通天塔，新增十种灵兽、装备出售与抽奖开箱动画。"],
+	["0.9.0","2026-12-31 17:37","新增抽奖机和幸运值，队伍平均幸运影响六岛掉落。"],
+	["0.8.0","2026-12-31 17:15","新增标题界面、六个独立存档槽位和检查更新功能。"],
+	["0.7.0","2026-12-31 16:56","山海图支持拖动缩放，远程普攻和战技可手动控制方向。"],
+	["0.6.0","2026-12-31 16:12","沿路前进迎战敌人，走近拾取战利品，战斗中也能换装。"],
+	["0.5.0","2026-12-31 15:21","开放击杀经验、服丹升级、装备淬炼、挑空追击与战意爆发。"],
+	["0.4.0","2026-12-31 14:54","九兽绘卷登场，在灵兽志中预览每只灵兽的专属动作。"],
+	["0.3.0","2026-12-31 14:25","旅途拓展至六岛，开放结契、进化、助战、炼宝与试炼。"],
+	["0.2.0","2026-12-31 11:44","焰灵换上灯尾狸造型，尾火和提灯杖随动作变化。"],
+	["0.1.0","2026-12-31 11:17","首次试玩，操控焰灵横版闯关，迎战玄岩王。"]
+]
+const PAGE_SIZE=5
+var history_page=0
 var updates=ReleaseCheck.new()
 var g
 var screen="home"
@@ -72,10 +93,17 @@ func action(key):
 	elif screen=="home":
 		if key=="continue" and not has_save:
 			g.tell("还没有可用存档，请选择重新开始")
+		elif key=="author":
+			if OS.shell_open(AUTHOR_URL)!=OK:
+				g.tell("无法打开浏览器，请检查系统设置")
 		elif key in OPTIONS:
+			history_page=0
 			show_screen(key)
 			if key=="update":
 				updates.check()
+	elif screen=="history" and key in ["older","newer"]:
+		history_page=clampi(history_page+(1 if key=="older" else -1),0,history_pages()-1)
+		g.buttons.clear()
 	elif screen=="update" and key=="download":
 		updates.open_link()
 	elif screen=="overwrite" and key=="overwrite":
@@ -97,6 +125,7 @@ func draw():
 	backdrop()
 	match screen:
 		"home": draw_home()
+		"history": draw_history()
 		"continue","new_game": draw_slots()
 		"overwrite":
 			dialog("覆盖存档 %d？"%chosen,"原有进度将被清除，无法撤销。","overwrite","确认覆盖")
@@ -145,9 +174,37 @@ func draw_home():
 		g.label(["继续游戏","重新开始","检查更新"][i],g.pos(x+18,y),35,g.PAPER if enabled else trim,3)
 		if enabled:
 			g.buttons[OPTIONS[i]]=rect
-	g.label("版本  v"+updates.version,g.pos(x,708),25,g.PAPER,5)
+	g.label("版本  v"+updates.version,g.pos(x-111,707),24,g.PAPER,5)
+	g.use_button("history","更新日志",1042,675,205,65,false,true,25)
+	g.box(g.area(207,675,366,65),g.LACQUER,g.COPPER,2,30)
+	g.txt("作者：流铉渊",363,707,26,g.GOLD)
+	g.art("forward",523,707,39)
+	g.buttons.author=g.area(207,675,366,65)
 	if not has_save:
 		g.label("暂无存档",g.pos(x+139,373),18,Color("cfbdbe"),0)
+
+func history_pages():
+	return ceili(float(HISTORY.size())/PAGE_SIZE)
+
+func draw_history():
+	g.box(g.area(117,55,1206,700),g.LACQUER,g.COPPER,4,33)
+	g.pic("plaque",g.pos(331,130),Vector2(324,78))
+	g.txt("更新日志",331,129,33,g.GOLD)
+	g.txt("北京时间    ·    早期试玩版按构建时间记录",840,130,22,g.MUTED)
+	for i in PAGE_SIZE:
+		var index=history_page*PAGE_SIZE+i
+		if index>=HISTORY.size():
+			break
+		var row=HISTORY[index]
+		var y=188+i*92
+		g.line(168,y,1104)
+		g.txt("v"+row[0],304,y+30,26,g.GOLD)
+		g.txt(row[1],304,y+63,20,g.AQUA)
+		g.txt(row[2],845,y+46,23,g.PAPER)
+	g.use_button("newer","较新版本",375,664,222,61,false,history_page>0,22)
+	g.txt("%d / %d"%[history_page+1,history_pages()],720,694,24,g.GOLD)
+	g.use_button("older","较早版本",843,664,222,61,false,history_page+1<history_pages(),22)
+	g.use_button("back","返回",1197,89,85,85)
 
 func draw_slots():
 	var loading=screen=="continue"
@@ -172,7 +229,7 @@ func draw_slots():
 			var data=entry.data
 			var unit=data.team[data.get("leader",0)] if data.has("team") else {"kind":3,"lv":data.level}
 			g.portrait_at(unit.kind,g.pos(x+211,y+70),86)
-			g.txt("%s   Lv.%d"%[g.b.NAMES[unit.kind],unit.lv],x+385,y+35,25)
+			g.txt("%s   Lv.%d"%[g.b.display_name(unit),unit.lv],x+385,y+35,22)
 			g.txt("虚空 · 第 %d 波"%(data.run.wave+int(data.run.phase!=g.b.Phase.GATE)) if data.has("run") else g.b.CHAPTERS[data.get("stage",0)],x+385,y+72,23,g.AQUA)
 			g.txt(entry.date,x+385,y+106,20,g.MUTED)
 		elif entry.is_empty():

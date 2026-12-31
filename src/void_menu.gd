@@ -8,7 +8,7 @@ static func members(b):
 	var names=[]
 	for i in [b.leader,b.assist]:
 		if i>=0:
-			names.append(b.NAMES[b.team[i].kind]+" Lv.%d"%b.team[i].lv)
+			names.append(b.display_name(b.team[i])+" Lv.%d"%b.team[i].lv)
 	return "   /   ".join(names)
 
 static func gate_art(g,x,y,w,h):

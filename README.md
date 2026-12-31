@@ -1,13 +1,20 @@
 # 灵兽行记 · 六岛寻灵
 
-Godot 4.7.1 横屏动作冒险，当前源码版本为 0.14.0。适合 Android 横屏触控，也支持电脑键鼠。角色、关卡插画和战斗音效均在项目内制作。原始需求保留在 [设计文档](docs/设计.md)，具体规则与平衡参数见 [六岛玩法手册](docs/六岛玩法.md)。
+Godot 4.7.1 横屏动作冒险，当前源码版本为 0.15.0。适合 Android 横屏触控，也支持电脑键鼠。角色、关卡插画和战斗音效均在项目内制作。原始需求保留在 [设计文档](docs/设计.md)，具体规则与平衡参数见 [六岛玩法手册](docs/六岛玩法.md)。
 
 [下载 Android 试玩版](https://github.com/Liu7i-67/pokexy/releases/latest)
+
+## 天赋与融灵台
+
+- 20 种灵兽的普通、隐藏天赋全部重做。夜翼蝠吸血，玄岩王用法力挡伤，纸鸢鳐能把不同战技化为三道折返风刃。请在御兽和契约台查看个体天赋，完整对照见[六岛玩法手册](docs/六岛玩法.md#战斗天赋)。
+- 从山海图点「融灵台」，或在「御兽」选定一只再点「融灵台」。同种两只合为一只，分别抽取五项个体值，保留较高等级、幸运、隐藏天赋和双方已学招式。圣光和特殊体型可以共存。第一只保留昵称、当前战技和穿戴，第二只的装备退回行囊。请在确认前核对编号，融合无法撤销。
+- 融灵石可从六岛掉落、抽奖和放生中获得。普通融合花费 100 灵币与 2 枚融灵石，每只特殊体质额外消耗 100 灵币与 2 枚融灵石。六岛随机掉率下调，抽奖有 15% 概率抽回 20 灵币。
+- 在「御兽」点「改名」，昵称最多 6 个字，留空保存可恢复物种名。标题页可翻阅更新日志，点击作者流铉渊会打开系统浏览器。
 
 ## 五阶锻造与六岛增援
 
 - 普通关卡每阵分两波，最后一波才有首领。敌人在 1.6 秒内受到 4 次攻击会进入 1.35 秒霸体，解除控制并减伤 40%。看到金圈时可以闪避拉开距离。
-- 六岛掉落、抽奖、虚空奖励和法宝合成都产出凡阶装备。点「行囊 → 穿戴」里的装备，再点「锻造升阶」。消耗对应图纸和灵铁可直升黄、玄、地、天阶，保留原有淬炼进度，重抽战斗词条。
+- 六岛掉落、抽奖、虚空奖励和法宝合成都产出凡阶装备。在「行囊 → 穿戴」直接点每件装备旁的「升阶」。消耗对应图纸和灵铁可直升黄、玄、地、天阶，保留原有淬炼进度，重抽战斗词条。
 - 行囊支持按品阶筛选，按品阶、主属性或获得时间排序。批量出售可跨页勾选，锁定后禁止出售或锻造。点「物品」查看图纸与灵铁库存。
 - 巨灵、玲珑、圣及其组合形态必掉印记，自动拾取。「御兽 → 印记」将特殊形态排在前面，点选即可查看这个个体的契约信息。
 
@@ -78,8 +85,8 @@ Godot 4.7.1 横屏动作冒险，当前源码版本为 0.14.0。适合 Android �
 
 - 试玩包使用 Android Release 模板和试玩版调试签名，最低 API 24，含 arm64-v8a、armeabi-v7a 和 x86_64。可通过 Godot 导入源码根目录的 `project.godot` 后按 F5 运行。
 - 1 号槽沿用 `user://journey.cfg`，其余槽位为 `user://journey_2.cfg` 至 `user://journey_6.cfg`。菜单操作、暂停、退至后台和结算时只保存当前槽位。混沌虚空会恢复战局。其他模式继续游戏时返回山海图，战斗中断后从本关起点重新挑战。地面上未拾取的物品不会存档。
-- 0.5 至 0.13 存档可直接沿用。旧装备默认凡阶，原有虚空卡牌和待选奖励保留。首次读取会为旧装备和法宝一次性补齐随机属性，保留主属性和穿戴关系，首次读取时给缺少幸运值的灵兽补上固定幸运值。已解锁的关卡、试炼及已领取的奖励保留，旧星级记录不再使用。0.3 和 0.4 存档保留原等级和灵币，当前等级的经验与经验丹库存从零开始。旧版 0.2 存档首次读取时复制到 `journey.cfg.v02`。已有灵币、等级、伙伴和关卡解锁进度会迁移，旧版没有的个体数据在迁移时生成。
-- 桌面端已通过战斗、装备与战技、标题存档、菜单和灵兽演示测试。虚空专项测试覆盖 10 波奖励、撤离、战斗及选牌读档、阵亡和放生。Android 安装包已校验签名，在 Pixel 6 模拟器（Android 14，主机 GPU，锁定横屏）验证从 0.13.0 覆盖安装、旧档队伍和新版行囊。尚未在实体手机上验证。
+- 0.5 至 0.14 存档可直接沿用。旧装备默认凡阶，原有虚空卡牌和待选奖励保留。首次读取会为旧装备和法宝一次性补齐随机属性，保留主属性和穿戴关系，首次读取时给缺少幸运值的灵兽补上固定幸运值。已解锁的关卡、试炼及已领取的奖励保留，旧星级记录不再使用。0.3 和 0.4 存档保留原等级和灵币，当前等级的经验与经验丹库存从零开始。旧版 0.2 存档首次读取时复制到 `journey.cfg.v02`。已有灵币、等级、伙伴和关卡解锁进度会迁移，旧版没有的个体数据在迁移时生成。
+- 桌面端已通过战斗、装备与战技、标题存档、菜单和灵兽演示测试。虚空专项测试覆盖 10 波奖励、撤离、战斗及选牌读档、阵亡和放生。Android 安装包已校验签名，在 Pixel 6 模拟器（Android 14，主机 GPU，锁定横屏）验证从 0.14.0 覆盖安装、旧档队伍、系统键盘改名与重读、融灵台入口、更新日志和作者链接。尚未在实体手机上验证。
 
 ## 代码与素材
 
@@ -90,7 +97,7 @@ Godot 4.7.1 横屏动作冒险，当前源码版本为 0.14.0。适合 Android �
 - `src/game.gd` 管理触控、音效、存档与战斗绘制。`src/spell_fx.gd` 绘制八系战技和命中效果。`src/atlas.gd` 是主场景脚本，管理世界和各功能页面。
 - `src/title_menu.gd` 绘制标题和选档界面，`src/save_slots.gd` 管理分槽读写，`src/release_check.gd` 检查 GitHub Releases。发布时同步修改项目版本号和 Android 版本配置，使用 `v主版本.次版本.修订号` 标签，附上同版本的 `LingShou-主版本.次版本.修订号.apk`。
 - `tools/treasures.py` 生成菜单、技能、装备、属性和掉落物的图集及对应索引，重绘时一起更新 `art/treasures.png`、`src/glyphs.gd`。`tools/court.py` 绘制战斗石台、檐柱宫灯、牌匾与状态栏。`tools/realm.py` 绘制菜单底图与战斗背景。焰灵以外十九种灵兽的立绘、头像及动作图集由 `tools/fauna.py` 绘制，连击重心轨迹在 `tools/attacks.py`，图鉴画卷由 `tools/journal.py` 绘制。用 `python tools/gallery.py` 导出九兽绘卷及独立素材包。已有资源可直接运行。可选的重绘脚本需要 Python、Pillow 和 resvg_py，从项目根目录运行。原有场景见 `tools/paint.py` 与 `tools/chapters.py`，焰灵单独使用 `tools/hero.py`，`tools/spirits.py` 兼容原命令并指向九兽绘制脚本，旧版按钮由 `buttons.py` 生成，音效和角色设定图分别由 `audio.py`、`folio.py` 生成。
-- 美术设计技能在 `.agents/skills/spirit-design/`。字体为 ZCOOL KuaiLe，授权见 `art/OFL.txt`。
+- 美术与天赋设计技能在 `.agents/skills/spirit-design/`。字体为 ZCOOL KuaiLe，授权见 `art/OFL.txt`。
 
 ## 构建与回归
 
@@ -100,6 +107,7 @@ Godot 4.7.1 横屏动作冒险，当前源码版本为 0.14.0。适合 Android �
 New-Item -ItemType Directory -Force build
 godot --headless --import
 godot --headless --script tests/regression.gd
+godot --resolution 1440x810 --script tests/fusion.gd
 godot --resolution 1440x810 --script tests/expansion.gd
 godot --resolution 1440x810 --script tests/void.gd
 godot --resolution 1440x810 --script tests/gear_skills.gd
@@ -113,7 +121,7 @@ godot --fixed-fps 30 --write-movie build/showcase.avi --quit-after 2760 --script
 godot --fixed-fps 30 --write-movie build/demo.avi --quit-after 3200 --script tests/demo.gd
 godot --headless --export-debug Android build/LingShou-debug.apk
 # 在本地配置 Android 发布签名后执行
-godot --headless --export-release Android build/LingShou-0.14.0.apk
+godot --headless --export-release Android build/LingShou-0.15.0.apk
 ```
 
-标题和混沌虚空测试使用独立临时目录，其他测试和录像使用内存档。演示展示丢弃确认、结契、首关推进与拾取、装备和进化，再跳到第六关首领战展示战中换装。导出 Android 需匹配的导出模板、JDK 和 Android SDK。本次使用 JDK 17 与 Android SDK 36，商店发行另需正式签名。
+标题、融灵和混沌虚空测试使用独立临时目录，其他测试和录像使用内存档。演示展示丢弃确认、结契、首关推进与拾取、装备和进化，再跳到第六关首领战展示战中换装。导出 Android 需匹配的导出模板、JDK 和 Android SDK。本次使用 JDK 17 与 Android SDK 36，商店发行另需正式签名。

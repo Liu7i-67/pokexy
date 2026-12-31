@@ -612,7 +612,7 @@ func progression_and_luck():
 	for i in 30000:
 		for drop in b.drops(b.primary(),false):
 			counts[drop.type]=counts.get(drop.type,0)+1
-	var rates={"mark":.20,"token":.68,"stone":.28,"gear":.18}
+	var rates={"mark":.14,"token":.488,"stone":.20,"gear":.13,"fusion":.05,"plan":.064,"ore":.36}
 	for key in rates:
 		check(absf(counts[key]/30000.0-rates[key])<.015,"max luck "+key)
 	b.assist=2
@@ -627,14 +627,16 @@ func lottery():
 	b.unlocked=3
 	b.coins=1001*b.DRAW_COST
 	var loot=b.draw_prizes(1)
-	check(loot.size()==1 and b.coins==1000*b.DRAW_COST,"single draw")
+	check(loot.size()==1 and b.coins==1000*b.DRAW_COST+loot[0].get("count",0),"single draw")
 	for i in 100:
 		loot.append_array(b.draw_prizes(10))
-	check(loot.size()==1001 and b.coins==0 and b.haul.is_empty(),"ten draws and exact cost")
-	var total=b.pills+b.gear.size()
+	var refunds=loot.filter(func(d): return d.type=="coin")
+	check(refunds.size()>0 and refunds.all(func(d): return d.count>0 and d.count<b.DRAW_COST),"loss prize")
+	check(loot.size()==1001 and b.coins==refunds.size()*20 and b.haul.is_empty(),"ten draws and exact cost")
+	var total=b.pills+b.gear.size()+refunds.size()+b.fusion_stones
 	for n in b.plans:
 		total+=n
-	check(total>b.pills+b.gear.size(),"plans in lottery")
+	check(total>b.pills+b.gear.size()+refunds.size()+b.fusion_stones and b.fusion_stones>0,"plans and fusion stones in lottery")
 	for count in b.stones:
 		total+=count
 	for rank in [2,3,4]:
@@ -670,7 +672,7 @@ func systems():
 			if item.type=="mark":
 				mark+=1
 	print("100k trials  giant/tiny/hidden/holy/mark ",[huge,small,hidden,holy,mark])
-	check(abs(huge-1000)<140 and abs(small-1000)<140 and abs(hidden-5000)<400 and abs(holy-100)<46 and abs(mark-11888)<470,"probabilities")
+	check(abs(huge-1000)<140 and abs(small-1000)<140 and abs(hidden-5000)<400 and abs(holy-100)<46 and abs(mark-8934)<470,"probabilities")
 	b=Battle.new()
 	b.rng.seed=21
 	b.marks=[sample]

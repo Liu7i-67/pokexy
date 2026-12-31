@@ -50,7 +50,7 @@ func readable(data:Dictionary) -> bool:
 		return data.get("level") is int
 	if data.has("run") and not valid_run(data.run):
 		return false
-	for key in ["stardust","void_best","ore"]:
+	for key in ["stardust","void_best","ore","fusion_stones"]:
 		if not data.get(key,0) is int or data.get(key,0)<0:
 			return false
 	if data.has("plans") and (not data.plans is Array or data.plans.size()!=5 or data.plans.any(func(n): return not n is int or n<0)):
@@ -104,6 +104,8 @@ func readable(data:Dictionary) -> bool:
 		if not u is Dictionary or not u.has_all(["kind","lv","iv","hidden","boost","bless","worn","move"]):
 			return false
 		if u.kind not in range(Journey.KINDS.size()) or not u.lv is int or not u.get("xp",0) is int:
+			return false
+		if not u.get("nickname","") is String or u.get("nickname","").length()>Journey.NICK_LIMIT:
 			return false
 		if u.has("luck") and (not u.luck is int or u.luck<0 or u.luck>Journey.MAX_LUCK):
 			return false

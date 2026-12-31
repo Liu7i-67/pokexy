@@ -40,6 +40,7 @@ var result_delay := 0.0
 var bag_return := ""
 
 func _ready():
+	textures.fusion=preload("res://art/fusion.svg")
 	for kind in b.KINDS:
 		if kind!="ember":
 			for suffix in ["","_face"]:
@@ -343,6 +344,7 @@ func battlefield(shake):
 
 func loot_icon(drop):
 	match drop.type:
+		"fusion": return "fusion"
 		"plan": return "book"
 		"ore": return "supply"
 		"mark": return portrait(drop.unit.kind)
@@ -908,7 +910,7 @@ func hud():
 	var left = inset+88
 	var edge = W-inset
 	pic("status",Vector2(inset+226,83),Vector2(428,154))
-	label(b.NAMES[b.primary().kind],Vector2(left+132,44),25,GOLD,4)
+	label(b.display_name(b.primary()),Vector2(left+132,44),22,GOLD,4)
 	label("Lv."+str(b.level),Vector2(left+247,44),22)
 	bar(Vector2(left+50,61),252,28,float(b.hp)/b.max_hp,Color("d92134"),Color("ff8563"))
 	bar(Vector2(left+50,89),236,22,b.mp/b.max_mp,Color("2267c1"),Color("66dffa"))
@@ -944,7 +946,7 @@ func hud():
 		box(area,Color("1d1731ef"),Color("81eadb"),2,33)
 		portrait_at(b.partner,area.position+Vector2(37,36),65)
 		label("换位  Q",area.position+Vector2(131,25),23,GOLD,2)
-		label(b.NAMES[b.partner]+" Lv.%d"%b.team[b.assist].lv,area.position+Vector2(131,51),17,PAPER,1)
+		label(b.display_name(b.team[b.assist])+" Lv.%d"%b.team[b.assist].lv,area.position+Vector2(131,51),15,PAPER,1)
 	if b.combo>0 and b.chain>=2:
 		transform(Vector2(inset+124,271 if b.assist>=0 else 242),-.11)
 		var punch=1.0+.2*clampf((b.combo-1.64)/.16,0,1)
@@ -971,6 +973,8 @@ func hud():
 			disk(pt,rad+7+sin(clock*7)*5,Color("ffb03466"),GOLD,4)
 		if key=="flare":
 			sigil(b.primary().move,pt,rad*2.18)
+			if b.spell()[1]!=b.MOVES[b.primary().move][1]:
+				pic("el"+b.spell()[1],pt+Vector2(rad*.65,-rad*.65),Vector2.ONE*rad*.76)
 		else:
 			pic("rage" if charged else key,pt,Vector2.ONE*rad*2.18)
 		if key=="call" and b.energy>0:
