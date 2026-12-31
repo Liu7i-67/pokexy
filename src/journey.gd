@@ -1,0 +1,343 @@
+extends RefCounted
+## Expedition state. A mark holds the exact individual seen during combat.
+const CHAPTERS = ["枫溪古道","暮云山门","月下灵台","听泉竹海","白霜镜湖","九霄雷殿"]
+const SCENES = ["valley","gate","moon","spring","snow","summit"]
+const NAMES = ["青芽兽","夜翼蝠","玄岩王","焰灵","壶泉鲤","金钟龟","衔风鹤","霜月兔","花冠灵","震霄蝠"]
+const KINDS = ["bud","dusk","warden","ember","koi","bell","crane","frost","bloom","volt"]
+const ELEMENT = ["木","雷","土","火","水","金","风","冰","木","雷"]
+const COLORS = {"木":"88e186","雷":"d4abff","土":"ffc480","火":"ff8463","水":"56d2ff","金":"ffe66c","风":"71efd3","冰":"a3deff"}
+const STRONG = {"金":"木","木":"土","土":"水雷","水":"火","火":"金冰","雷":"水风","风":"木","冰":"风"}
+const STORY = [
+	"把红果埋进土里，来年长出一圈药草。",
+	"暴雨前，它会用双翼收集云里的电光。",
+	"石拳合拢时，山洞里的幼兽就能安睡。",
+	"灯尾狸把火星藏进尾纹，夜里为旅人点灯。",
+	"旱季翻过石桥，背上的小壶沿途洒下清泉。",
+	"背甲与古钟共鸣，给迷路的船只报时。",
+	"衔起竹叶试风，扇动双翼把雾送出山谷。",
+	"它用月牙冰杵捣碎湖冰，让小鱼透气。",
+	"头顶的花盘随日转动，花粉落处草木复苏。",
+	"以额冠接引雷霆，替山巅的古殿挡下天火。"]
+const BASE = [[7,8,5,4,6],[4,7,9,8,3],[10,4,2,8,10],[6,6,7,7,5],[6,9,6,6,5],[9,5,3,6,9],[5,7,10,7,4],[5,8,9,7,4],[9,10,6,7,8],[7,9,10,10,5]]
+const STAT = ["生命","法力","速度","攻击","防御"]
+const RATE = [0.64,0.55,0.16,0.39,0.48,0.38,0.32,0.27,0.22,0.12]
+const TOKENS = ["凡","黄","玄","地","天"]
+const MULT = [1.0,1.5,2.0,5.0,100.0]
+const TALENT = [["新芽","春神"],["夜行","雷嗅"],["岩壁","山魂"],["余烬","心火"],["泉涌","沧浪"],["铜甲","金身"],["轻羽","追云"],["踏雪","月华"],["花雨","长生"],["鸣雷","天罚"]]
+const GIFT = [[0,1],[2,3],[4,0],[3,3],[1,2],[4,4],[2,1],[2,3],[0,4],[3,2]]
+const WAVES = [
+	[[0,1,0],[0,4,0,1],[2]],
+	[[5,1,3],[1,0,5,3],[6,0]],
+	[[1,7,4],[7,1,6,0],[8,4]],
+	[[4,0,6,4],[8,5,4,6],[5,4,4]],
+	[[7,4,1,7],[2,7,6,4],[7,1,5]],
+	[[9,5,1,3],[8,6,7,5],[9,3,6]]]
+const HINT = ["跳过震地，木系可破土甲","冰与雷能击落风鹤","金系破花冠，躲开落雷","用火克金，避开水弹","火克冰，闪避冰柱","用土系迎战雷殿之主"]
+const SLOTS = ["武器","防具","饰品","法宝"]
+const ICONS = ["sword","armor","ring","jar"]
+const SETS = ["枫火","云霞","月影","碧波","霜华","天雷"]
+const SUFFIX = ["刃","甲","佩"]
+const RELICS = ["枫火葫芦","云霞履","月影镜","碧波珠","霜华扇","天雷鼓"]
+const TRAITS = ["每 6 秒回复 8% 生命","闪避冷却缩短 30%","每波开始获得 2 秒护盾","战技只消耗 15 法力","战技命中减速敌群","合鸣充能提高 50%"]
+const GEAR_STAT = [3,4,0,1]
+# name, element, base damage, effect. 0..9 signature, 10..11 level, 12..19 stone.
+const MOVES = [
+	["萌芽","木",38,"heal"],["电弧","雷",51,"chain"],["山镇","土",42,"guard"],
+	["炎弹","火",51,"bolt"],["涌泉","水",44,"heal"],["金鸣","金",44,"guard"],
+	["风羽","风",37,"fan"],["冰棱","冰",46,"slow"],["万花","木",57,"heal"],["霆怒","雷",69,"chain"],
+	["逐风","风",41,"fan"],["镇岳","土",56,"guard"],
+	["青藤","木",39,"heal"],["惊雷","雷",51,"chain"],["碎岩","土",58,"bolt"],["流火","火",42,"fan"],
+	["水镜","水",43,"guard"],["金针","金",62,"bolt"],["风刃","风",46,"fan"],["寒潮","冰",53,"slow"]]
+const EFFECT = {"heal":"回复生命","chain":"连锁伤害","guard":"短暂无敌","bolt":"穿透重击","fan":"三向齐射","slow":"减速敌群"}
+const STONE = [12,13,14,15,16,17,18,19,12,13]
+const SAVE_KEYS = ["team","marks","tokens","stones","gear","catalog","seen","leader","assist","stars","coins","stage","unlocked","cleared","essence","claims","wins"]
+var rng = RandomNumberGenerator.new()
+var coins := 0
+var stage := 0
+var unlocked := 0
+var cleared := false
+var team := []
+var marks := []
+var tokens := [5,2,1,0,0]
+var stones := [0,0,0,0,0,0,0,0]
+var gear := []
+var catalog := []
+var seen := []
+var leader := 0
+var assist := -1
+var stars := [0,0,0,0,0,0]
+var essence := 0
+var claims := []
+var wins := 0
+var haul := {}
+var level:int:
+	get: return team[leader].lv
+	set(value): team[leader].lv=value
+var partner:int:
+	get: return team[assist].kind if assist>=0 else -1
+var collected:int:
+	get:
+		var bits=0
+		for k in seen:
+			bits |= 1<<k
+		return bits
+
+func _init():
+	rng.randomize()
+	adopt(individual(3))
+	# A separate welcome gift keeps the first contract tutorial independent of wild rolls.
+	marks.append(individual(0))
+	tokens[4]=1
+
+func individual(kind:int) -> Dictionary:
+	var iv=[]
+	for i in 5:
+		iv.append(rng.randi_range(1,10))
+	var roll=rng.randf()
+	var size=1 if roll<.01 else (-1 if roll<.02 else 0)
+	var options=[0,3,4] if size>0 else [1,2]
+	var holy=rng.randf()<.001
+	return {"kind":kind,"lv":1,"iv":iv,"hidden":rng.randf()<.05,"size":size,
+		"scale":1.0+size*rng.randf_range(.10,.50),"boost":options[rng.randi()%options.size()] if size else -1,
+		"halo":Color.from_hsv(rng.randf(),.69,1).to_html(false) if holy else "",
+		"bless":rng.randi_range(0,4) if holy else -1,"move":kind,"learned":[],"worn":[-1,-1,-1,-1]}
+
+func adopt(unit):
+	team.append(unit)
+	if not seen.has(unit.kind):
+		seen.append(unit.kind)
+	if team.size()>1 and assist<0:
+		assist=team.size()-1
+
+func export_data() -> Dictionary:
+	var data={}
+	for key in SAVE_KEYS:
+		data[key]=get(key)
+	return data.duplicate(true)
+
+func restore(data:Dictionary):
+	if data.has("team") and not data.team.is_empty():
+		for key in SAVE_KEYS:
+			if data.has(key):
+				set(key,data[key])
+	elif data.has("level"):
+		coins=data.get("coins",0)
+		level=clampi(data.level,1,20)
+		stage=clampi(data.get("stage",0),0,2)
+		unlocked=clampi(data.get("unlocked",0),0,2)
+		for i in 3:
+			if data.get("collected",0)&(1<<i):
+				adopt(individual(i))
+				if data.get("partner",-1)==i:
+					assist=team.size()-1
+		for i in unlocked:
+			stars[i]=1
+		if data.get("cleared",false):
+			unlocked=3
+			stars[2]=1
+
+func form(unit):
+	return ("圣" if unit.bless>=0 else "")+("巨灵" if unit.size>0 else ("玲珑" if unit.size<0 else ""))
+
+func talent(unit):
+	var n=int(unit.hidden)
+	return ("隐 · " if unit.hidden else "")+TALENT[unit.kind][n]+"   "+STAT[GIFT[unit.kind][n]]+(" +25%" if n else " +10%")
+
+func stats(unit) -> Array:
+	var scores=[]
+	var boost=GIFT[unit.kind][int(unit.hidden)]
+	for i in 5:
+		var points=BASE[unit.kind][i]*2+unit.iv[i]
+		var v=[78,52,325,5,0][i]+points*[3,2,5,.78,.39][i]+(unit.lv-1)*[13,4,4,3,1][i]
+		if boost==i:
+			v*=1.25 if unit.hidden else 1.10
+		if unit.boost==i:
+			v*=1.3
+		if unit.bless==i:
+			v*=1.5
+		for idx in unit.worn:
+			if idx>=0 and GEAR_STAT[gear[idx].id%4]==i:
+				v+=gear[idx].value
+		scores.append(roundi(v))
+	return scores
+
+func price(id=-1):
+	return 18+12*(team[leader if id<0 else id].lv-1)
+
+func train(id):
+	var u=team[id]
+	if u.lv>=20 or coins<price(id):
+		return false
+	coins-=price(id)
+	u.lv+=1
+	return true
+
+func evo_target(k):
+	return {0:8,1:9}.get(k,-1)
+
+func evolve(id):
+	var u=team[id]
+	var next=evo_target(u.kind)
+	if next<0 or (u.kind==0 and u.lv<4) or (u.kind==1 and essence<1):
+		return false
+	if u.kind==1:
+		essence-=1
+	u.kind=next
+	u.move=next
+	if not seen.has(next):
+		seen.append(next)
+	return true
+
+func compatible(k,m):
+	if m<12:
+		return false
+	return MOVES[m][1]==ELEMENT[k] or STRONG[ELEMENT[k]].contains(MOVES[m][1]) or (k+m)%3==0
+
+func allowed(u):
+	var list=[u.kind]
+	if u.lv>=2:
+		list.append(10)
+	if u.lv>=5:
+		list.append(11)
+	list.append_array(u.learned)
+	return list
+
+func set_move(id,m):
+	var u=team[id]
+	if not allowed(u).has(m):
+		if not compatible(u.kind,m) or stones[m-12]<1:
+			return false
+		stones[m-12]-=1
+		u.learned.append(m)
+	u.move=m
+	return true
+
+func factor(a,d):
+	if STRONG[a].contains(d):
+		return 1.5
+	if STRONG[d].contains(a):
+		return .75
+	return 1.0
+
+func chance(unit,rank):
+	return minf(1.0,RATE[unit.kind]*MULT[rank])
+
+func contract(index,rank):
+	if index<0 or index>=marks.size() or rank<0 or rank>=5 or tokens[rank]<1:
+		return -1
+	var u=marks[index]
+	tokens[rank]-=1
+	marks.remove_at(index)
+	if rng.randf()<chance(u,rank) or chance(u,rank)>=1.0:
+		adopt(u)
+		return 1
+	return 0
+
+func item_name(id):
+	if id%4==3:
+		return RELICS[floori(id/4.0)]
+	return SETS[floori(id/4.0)]+SUFFIX[id%4]
+
+func span(id):
+	var region=floori(id/4.0)
+	var low=[3,3,14,12][id%4]+region*[2,1,6,5][id%4]
+	return [low,low+[3,3,10,9][id%4]]
+
+func give_item(id):
+	var limits=span(id)
+	gear.append({"id":id,"value":rng.randi_range(limits[0],limits[1]),"owner":-1})
+	if not catalog.has(id):
+		catalog.append(id)
+	return gear.size()-1
+
+func equip(who,idx):
+	if idx<0 or idx>=gear.size() or gear[idx].owner == -2:
+		return false
+	var item=gear[idx]
+	var slot=item.id%4
+	var prev=team[who].worn[slot]
+	if item.owner>=0 and item.owner!=who:
+		return false
+	if prev>=0:
+		gear[prev].owner=-1
+	team[who].worn[slot]=-1
+	if prev!=idx:
+		item.owner=who
+		team[who].worn[slot]=idx
+	return true
+
+func materials(region):
+	var result=[]
+	for slot in 3:
+		var best=-1
+		for i in gear.size():
+			if gear[i].id==region*4+slot and gear[i].owner==-1 and (best<0 or gear[i].value<gear[best].value):
+				best=i
+		result.append(best)
+	return result
+
+func forge(region):
+	var ids=materials(region)
+	if ids.has(-1):
+		return -1
+	for i in ids:
+		gear[i].owner=-2
+	return give_item(region*4+3)
+
+func record(tag,count=1):
+	haul[tag]=haul.get(tag,0)+count
+
+func drops(u,boss):
+	var k=u.kind
+	if rng.randf()<.1:
+		marks.append(u.duplicate(true))
+		record(NAMES[k]+"印记")
+	var roll=rng.randf()
+	for i in 5:
+		if roll<[.002,.012,.047,.13,.34][i]:
+			tokens[4-i]+=1
+			record(TOKENS[4-i]+"令")
+			break
+	if rng.randf()<(.60 if boss else .14):
+		var m=STONE[k]
+		stones[m-12]+=1
+		record(MOVES[m][0]+"石")
+	if boss or rng.randf()<.09:
+		var id=stage*4+rng.randi_range(0,2)
+		give_item(id)
+		record(item_name(id))
+	if boss and stage>=1 and rng.randf()<.35:
+		essence+=1
+		record("雷晶")
+
+func complete(health_ratio,seconds):
+	var first=stars[stage]==0
+	var earned=1+int(health_ratio>=.60)+int(seconds<=45)
+	stars[stage]=maxi(stars[stage],earned)
+	unlocked=maxi(unlocked,mini(stage+1,CHAPTERS.size()-1))
+	wins+=1
+	cleared=cleared or stage==CHAPTERS.size()-1
+	if first:
+		var boss=WAVES[stage][2][0]
+		marks.append(individual(boss))
+		record("首胜首领印记")
+		tokens[2]+=1
+		record("玄令")
+		if stage==1:
+			essence+=1
+			record("雷晶")
+		for slot in 3:
+			var id=stage*4+slot
+			give_item(id)
+			record(item_name(id))
+	return earned
+
+func star_sum():
+	return stars.reduce(func(a,x):return a+x,0)
+
+func claim(index):
+	if claims.has(index) or star_sum()<[3,6,9,12,15,18][index]:
+		return
+	claims.append(index)
+	coins+=60*(index+1)
+	tokens[4]+=1

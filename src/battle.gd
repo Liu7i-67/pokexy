@@ -1,11 +1,8 @@
-extends RefCounted
+extends "res://src/journey.gd"
 
 signal cue(name: String)
 signal settled(won: bool)
 const FLOOR_Y = 514.0
-const CHAPTERS = ["枫溪古道", "暮云山门", "月下灵台"]
-const NAMES = ["青芽兽", "夜翼蝠", "玄岩王"]
-const KINDS = ["bud","dusk","warden"]
 const REUSE = {"claw":0.26, "leap":0.17, "dash":1.45, "flare":3.0, "call":9.0}
 var width := 1440.0
 var hero := Vector2.ZERO
@@ -34,24 +31,73 @@ var shots: Array[Dictionary] = []
 var traps: Array[Dictionary] = []
 var trap_time := 0.0
 var effects: Array[Dictionary] = []
-var coins := 0
-var level := 1
-var stage := 0
-var unlocked := 0
 var wave := 0
-var partner := -1
-var collected := 0
-var cleared := false
 var gain := 0
-var link := -1
+var attributes=[]
+var max_mp=100
+var best=0
+var earned=0
+var slow=0.0
+var trial=false
+var blessing=-1
+var pulse=0.0
+var energy=0
+var perfect=false
+
+func relic(region):
+	for id in [leader,assist]:
+		if id>=0:
+			var idx=team[id].worn[3]
+			if idx>=0 and gear[idx].id==region*4+3:
+				return true
+	return false
+
+func cost():
+	return 15 if relic(3) else 25
+
+# Local emission anchors relative to each 220-unit figure's foot pivot.
+const EMIT=[Vector2(123,-79),Vector2(126,-112),Vector2(148,-73),Vector2(145,-68),
+	Vector2(138,-129),Vector2(136,-71),Vector2(134,-142),Vector2(141,-75),
+	Vector2(134,-79),Vector2(155,-112)]
+
+func emission(k,feet,direction,height):
+	if k==3:
+		return feet+Vector2(145*direction,-68)
+	return feet+EMIT[k]*Vector2(direction,1)*height/220.0
+
+func enemy_emission(f):
+	if f.kind==3:
+		return Vector2(f.x,f.y-76)
+	return emission(f.kind,Vector2(f.x,f.y),f.dir,(232 if f.boss else 137)*f.unit.scale)
+
+func primary():
+	return team[leader]
+
+func spell():
+	return MOVES[primary().move]
 
 func begin():
-	max_hp = 140 + 18 * (level - 1)
-	hp = max_hp
-	mp = 100
+	attributes=stats(primary())
+	energy=0
+	perfect=false
+	if not trial:
+		blessing=-1
+	if blessing==0:
+		attributes[3]=roundi(attributes[3]*1.35)
+		attributes[0]=roundi(attributes[0]*.75)
+	if blessing==1:
+		attributes[2]=roundi(attributes[2]*1.17)
+	max_hp=attributes[0]
+	max_mp=attributes[1]
+	hp=max_hp
+	mp=max_mp
+	haul.clear()
+	best=0
+	earned=0
+	slow=0
+	pulse=0
 	wave = 0
 	gain = 0
-	link = -1
 	ready = true
 	ended = false
 	hero = Vector2(width * 0.235, FLOOR_Y)
@@ -76,34 +122,52 @@ func begin():
 	spawn()
 
 func spawn():
+	if relic(2):
+		grace=maxf(grace,2.0)
 	foes.clear()
 	shots.clear()
 	traps.clear()
 	trap_time = 2.2
-	var sets = [[0,1,0],[1,0,1,0],[2]]
-	var types: Array = sets[wave].duplicate()
-	if stage > 0:
-		types.append(0 if stage == 1 else 1)
+	var types: Array = WAVES[stage][wave]
 	for j in types.size():
-		var kind = types[j]
-		var x = width * (0.51 + j * (0.33 / (types.size()-1.0))) if wave < 2 else width * (0.75 + j * 0.14)
+		var kind=types[j]
+		var u=individual(kind)
+		var boss=wave==2 and j==0
+		u.lv=1+stage+(2 if boss else 0)
+		var flying=kind in [1,6,9]
+		var x=width*(.50+.35*j/maxi(1,types.size()-1)) if not boss else width*(.55 if types.size()>1 else .74)
 		if not ready:
-			x = width - x if hero.x > width * 0.5 else x
-		var life = int([86,68,565][kind] * (1 + stage * 0.62))
-		foes.append({"kind":kind,"x":x,"y":FLOOR_Y - (158 if kind == 1 else 0),"hp":life,"max":life,
-			"timer":0.9+j*0.4,"state":"walk","dir":-1.0,"hurt":0.0,"seed":j*2.1,"turn":0,"push":0.0})
-
-func price():
-	return 20 + (level - 1) * 15
+			x=width-x if hero.x>width*.5 else x
+		var a=stats(u)
+		var life=roundi(a[0]*(3.5 if boss else (.51 if flying else .66))*(1+.39*stage)*(1.48 if trial else 1.0))
+		foes.append({"kind":kind,"x":x,"y":FLOOR_Y-(146 if flying else 0),"hp":life,"max":life,
+			"timer":.88+j*.38,"state":"walk","dir":-1.0,"hurt":0.0,"seed":j*2.1,"turn":0,"push":0.0,
+			"release":0.0,"charged":false,"unit":u,"stats":a,"boss":boss,"flying":flying,"ranged":flying or kind in [3,4,7,8]})
 
 func upgrade():
-	if coins < price() or level >= 10:
-		return
-	coins -= price()
-	level += 1
-	max_hp += 18
-	hp = mini(max_hp, hp+36)
-	cue.emit("coin")
+	if train(leader):
+		attributes=stats(primary())
+		max_hp=attributes[0]
+		hp=mini(max_hp,hp+36)
+		cue.emit("coin")
+
+func special(u,ally=false):
+	var skill=MOVES[u.move]
+	var a=stats(u)
+	var k=skill[3]
+	if k=="heal":
+		var heal=roundi(a[0]*.19)
+		hp=mini(max_hp,hp+heal)
+		effect(hero-Vector2(0,187),"label",.72,"生命 +"+str(heal))
+	if k=="guard":
+		grace=maxf(grace,2.8 if ally else 1.25)
+	if k=="slow":
+		slow=2.2
+	if k=="chain" or ally:
+		for f in foes:
+			var extra=(a[1]+a[2]*.1+a[4]*2)*.10+(a[0]*.18 if blessing==2 else 0)
+			var power=roundi(skill[2]*.9+a[3]+extra) if ally else roundi(a[3]*.78)
+			strike(f,power,true,skill[1])
 
 func effect(pos: Vector2, kind: String, duration: float, data = "", angle = 0.0):
 	effects.append({"p":pos,"kind":kind,"ttl":duration,"duration":duration,"data":data,"angle":angle})
@@ -122,12 +186,13 @@ func act(key: String, axis: float):
 	if ended:
 		return
 	ready = false
-	if cooldown[key] > 0 or dash > 0:
+	if (cooldown[key]>0 and not (key=="call" and energy==100)) or dash>0:
 		return
 	var target = nearest()
 	if key == "dash":
 		if axis != 0:
 			face = signf(axis)
+		perfect=false
 		dash = 0.18
 		grace = maxf(grace,0.32)
 		cue.emit("slash")
@@ -148,70 +213,101 @@ func act(key: String, axis: float):
 		var reach = 210 if step == 3 else 158
 		for f in foes:
 			var gap = (f.x-hero.x)*face
-			if gap >= -50 and gap < reach + (64 if f.kind == 2 else 0) and absf(f.y-hero.y) < (205 if step == 3 or f.kind==2 else 138):
-				strike(f,[0,16,20,32][step]+level*3,step == 3)
+			if gap >= -50 and gap < reach + (64 if f.boss else 0) and absf(f.y-hero.y) < (205 if step == 3 or f.boss else 138):
+				strike(f,[0,1,5,18][step]+attributes[3],step == 3)
 	elif key == "flare":
-		if mp < 25:
+		if mp < cost():
 			effect(hero-Vector2(0,198),"label",0.65,"灵力不足")
 			return
-		mp -= 25
+		mp -= cost()
 		var origin = hero - Vector2(0,80)
 		var dir := Vector2(face,0)
 		if target != null:
 			face = 1 if target.x >= hero.x else -1
 			dir = (Vector2(target.x,target.y-58)-origin).normalized()
-		shots.append({"p":origin,"muzzle":hero+Vector2(145*face,-68),"v":dir*915,"good":true,"hits":[],"life":2.6})
+		var move=spell()
+		for angle in ([-.29,0.0,.29] if move[3]=="fan" else [0.0]):
+			shots.append({"p":origin,"muzzle":emission(primary().kind,hero,face,166*primary().scale),"v":dir.rotated(angle)*915,
+				"good":true,"hits":[],"life":2.6,"element":move[1],"power":int(move[2]+attributes[3]*.81)})
+		special(primary())
 		cue.emit("fire")
 	elif key == "call":
 		if partner == -1:
-			effect(hero-Vector2(0,196),"label",0.9,"击败精灵后可召唤")
+			effect(hero-Vector2(0,196),"label",.9,"回到山海图契约伙伴")
 			return
 		cue.emit("roar")
-		effect(hero-Vector2(0,180),"ally",0.95,partner)
-		if partner == 0:
-			hp = mini(max_hp,hp+40)
-			effect(hero-Vector2(0,180),"label",0.75,"生命 +40")
-		if partner == 2:
-			grace = 4.0
-		for f in foes:
-			strike(f,[24,72,48][partner]+4*level,true)
-	cooldown[key] = REUSE[key]
+		effect(hero-Vector2(0,184),"ally",.95,partner)
+		var burst=energy==100
+		special(team[assist],true)
+		if burst:
+			var first=spell()[1]
+			var second=MOVES[team[assist].move][1]
+			effect(hero-Vector2(0,95),"burst",.69,[first,second])
+			effect(Vector2(width*.5,189),"notice",1.18,first+" · "+second+"   双灵合鸣")
+			for f in foes:
+				strike(f,58+attributes[3],true,first)
+				strike(f,50+stats(team[assist])[3],true,second)
+			energy=0
+			grace=maxf(grace,1.15)
+			shake=10
+	cooldown[key] = REUSE[key]*(.6 if key=="dash" and blessing==1 else 1.0)*(.7 if key=="dash" and relic(1) else 1.0)
 
-func strike(f: Dictionary, amount: int, strong: bool):
+func strike(f: Dictionary, amount: int, strong: bool, elem=""):
 	if f.hp <= 0:
 		return
+	if elem=="":
+		elem=ELEMENT[primary().kind]
+	var mult=factor(elem,ELEMENT[f.kind])
+	amount=maxi(1,roundi((amount-f.stats[4]*.33)*mult))
 	f.hp -= amount
+	if strong and mult!=1.0:
+		effect(Vector2(f.x,f.y-182),"label",.48,"克制" if mult>1 else "抵抗")
 	chain += 1
+	if partner>=0:
+		energy=mini(100,energy+roundi((8 if mult>1 else 5)*(2 if blessing==2 else 1)*(1.5 if relic(5) else 1.0)))
+	best=maxi(best,chain)
 	combo = 1.8
-	mp = minf(100,mp+4)
+	mp = minf(max_mp,mp+4)
 	f.hurt = 0.18
-	f.push = signf(f.x-hero.x) * (420 if strong else 135) if f.kind != 2 else 0
-	var pos = Vector2(f.x,f.y-(124 if f.kind == 2 else 68))
+	f.push = signf(f.x-hero.x) * (420 if strong else 135) if not f.boss else 0
+	var pos = Vector2(f.x,f.y-(124 if f.boss else 68))
 	effect(pos,"spark",0.26)
 	effect(pos-Vector2(0,62),"crit" if strong else "label",0.57,str(amount))
 	shake = 5 if strong else 2
 	cue.emit("hit")
 	if f.hp <= 0:
-		var reward = [6,8,26][f.kind]+stage*3
-		coins += reward
-		gain += reward
-		effect(pos,"loot",0.84,str(reward))
-		if collected & (1 << f.kind) == 0:
-			collected |= 1 << f.kind
-			link = f.kind
-			if partner < 0:
-				partner = f.kind
-			effect(Vector2(width/2,196),"notice",1.65,"结契成功   " + NAMES[f.kind])
+		var reward=(24 if f.boss else 6)+stage*2
+		if trial:
+			reward*=2
+		coins+=reward
+		gain+=reward
+		effect(pos,"loot",.84,str(reward))
+		var before=marks.size()
+		drops(f.unit,f.boss)
+		if marks.size()>before:
+			effect(Vector2(width/2,172),"notice",1.3,"获得印记   "+NAMES[f.kind])
 		cue.emit("coin")
 
-func hurt(amount: int):
-	if grace > 0 or ended:
+func hurt(amount:int, elem="", attack=19):
+	if ended:
+		return
+	if grace>0:
+		if dash>0 and not perfect:
+			perfect=true
+			mp=minf(max_mp,mp+25)
+			cooldown.flare=0.0
+			energy=mini(100,energy+28)
+			slow=maxf(slow,.7)
+			cue.emit("jump")
+			effect(hero-Vector2(0,192),"crit",.85,"完美闪避")
 		return
 	grace = 0.78
 	recoil = 0.14
-	hp = maxi(0,hp-amount-stage*3)
-	shake = 9
-	effect(hero-Vector2(0,165),"hurt",0.65,"-"+str(amount+stage*3))
+	var mult=factor(elem,ELEMENT[primary().kind]) if elem!="" else 1.0
+	amount=maxi(2,roundi((amount+stage*2+attack*.25-attributes[4]*.5)*mult*(1.33 if trial else 1.0)))
+	hp=maxi(0,hp-amount)
+	shake=9
+	effect(hero-Vector2(0,165),"hurt",.65,"-"+str(amount))
 	cue.emit("hurt")
 	if hp == 0:
 		ended = true
@@ -220,9 +316,17 @@ func hurt(amount: int):
 func update_foe(f: Dictionary, dt: float):
 	f.hurt = maxf(0,f.hurt-dt)
 	f.timer -= dt
+	f.release=maxf(0,f.release-dt)
 	var dx = hero.x-f.x
-	var boss = f.kind == 2
-	var flying = f.kind == 1
+	var boss = f.boss
+	var flying = f.flying
+	if boss and (stage>0 or trial) and not f.charged and f.hp*2<f.max:
+		f.charged=true
+		cue.emit("roar")
+		effect(Vector2(width/2,180),"notice",1.0,NAMES[f.kind]+"   破阵")
+		effect(Vector2(f.x,FLOOR_Y),"slam",.43)
+		for j in range(-1,2):
+			traps.append({"time":1.2+abs(j)*.18,"x":hero.x+184*j})
 	if flying:
 		f.y = FLOOR_Y-146+sin(now*3.8+f.seed)*20
 	else:
@@ -232,26 +336,39 @@ func update_foe(f: Dictionary, dt: float):
 	if f.state == "walk":
 		f.dir = 1.0 if dx >= 0 else -1.0
 		var dist = absf(dx)
-		if dist > (540 if flying else (345 if boss else 116)):
-			f.x += f.dir*dt*(114+stage*15+f.seed*4)
-		elif flying and dist<265:
+		if dist > (455 if f.ranged else (345 if boss else 116)):
+			f.x += f.dir*dt*(f.stats[2]*.28+stage*8+f.seed*3)
+		elif f.ranged and dist<238:
 			f.x -= f.dir*dt*68
-		if f.timer <= 0 and dist < (820 if flying else (470 if boss else 150)):
+		if f.timer <= 0 and dist < (820 if f.ranged else (470 if boss else 150)):
 			f.state = "warn"
-			f.timer = 0.83 if boss else 0.57
+			f.timer = (.63 if f.charged else .87) if boss else .57
 			f.turn += 1
 	elif f.state == "warn" and f.timer <= 0:
-		if flying:
-			var pos = Vector2(f.x,f.y-66)
+		f.release=.30
+		if f.ranged:
+			var pos = Vector2(f.x,f.y-76)
 			var aim = (hero-Vector2(0,55)-pos).normalized()
-			shots.append({"p":pos,"v":aim*(350+stage*38),"life":4.5,"good":false})
-			f.state = "rest"
-			f.timer = 1.75
+			for a in ([-.4,-.2,0,.2,.4] if boss else [0.0]):
+				shots.append({"p":pos,"muzzle":enemy_emission(f),"v":aim.rotated(a)*(345+stage*30),"life":4.5,"good":false,
+					"element":ELEMENT[f.kind],"power":f.stats[3]})
+			if boss and f.turn%2==0:
+				if f.kind==8:
+					f.hp=mini(f.max,f.hp+36)
+					effect(pos,"label",.6,"花雨 +36")
+				elif f.kind==6:
+					f.x=width-f.x
+					effect(pos,"jump",.4)
+				else:
+					for offset in [-165,0,165]:
+						traps.append({"x":hero.x+offset,"time":.95})
+			f.state="rest"
+			f.timer=(.79 if f.charged else 1.16) if boss else 1.8
 		elif boss and f.turn % 2 == 0:
 			effect(Vector2(f.x,FLOOR_Y),"slam",0.4)
 			cue.emit("roar")
 			if absf(dx)<365 and hero.y>FLOOR_Y-95:
-				hurt(30)
+				hurt(30,ELEMENT[f.kind],f.stats[3])
 			f.state = "rest"
 			f.timer = 1.35
 		else:
@@ -260,7 +377,7 @@ func update_foe(f: Dictionary, dt: float):
 	elif f.state == "charge":
 		f.x += dt*f.dir*(845 if boss else 565)
 		if absf(dx)<(126 if boss else 79) and hero.y>FLOOR_Y-(148 if boss else 96):
-			hurt(24 if boss else 13)
+			hurt(24 if boss else 13,ELEMENT[f.kind],f.stats[3])
 		if f.timer <= 0:
 			f.timer = 1.1
 			f.state = "rest"
@@ -290,7 +407,13 @@ func tick(dt: float, axis: float, attacking: bool):
 	if combo <= 0:
 		chain = 0
 	attack_window = maxf(0,attack_window-dt)
-	mp = minf(100,mp+dt*4)
+	mp = minf(max_mp,mp+dt*(10 if blessing==1 else 4))
+	slow=maxf(0,slow-dt)
+	pulse+=dt
+	if pulse>=6.0 and relic(0):
+		pulse=0
+		hp=mini(max_hp,hp+roundi(.08*max_hp))
+		effect(hero-Vector2(0,175),"label",.75,"葫芦回春")
 	for key in cooldown:
 		cooldown[key] = maxf(0,cooldown[key]-dt)
 	moving = axis != 0
@@ -300,7 +423,7 @@ func tick(dt: float, axis: float, attacking: bool):
 			effect(hero,"ghost",0.19,"",face)
 	elif moving:
 		face = signf(axis)
-		hero.x += axis*dt*409
+		hero.x += axis*dt*attributes[2]
 	vy += 1950*dt
 	hero.y += vy*dt
 	if hero.y >= FLOOR_Y:
@@ -310,17 +433,17 @@ func tick(dt: float, axis: float, attacking: bool):
 	hero.x = clampf(hero.x,85,width-85)
 	if attacking:
 		act("claw",axis)
-	if stage>0 and (stage==2 or wave==2):
+	if trial or (stage>0 and (stage%3==2 or wave==2)):
 		trap_time -= dt
 		if trap_time<=0:
 			trap_time = 4.3 if stage==1 else 3.4
 			traps.append({"time":1.0,"x":hero.x})
-			if stage==2 and wave==2:
+			if stage>=2 and wave==2:
 				traps.append({"time":1.2,"x":hero.x + (266 if hero.x<width/2 else -266)})
 		for trap in traps.duplicate():
 			trap.time -= dt
 			if trap.time<=0 and absf(trap.x-hero.x)<76:
-				hurt(16)
+				hurt(16,["木","火","雷","水","冰","雷"][stage])
 			if trap.time< -0.21:
 				traps.erase(trap)
 	for s in shots.duplicate():
@@ -328,11 +451,13 @@ func tick(dt: float, axis: float, attacking: bool):
 		s.life -= dt
 		if s.good:
 			for f in foes:
-				if not s.hits.has(f.seed) and s.p.distance_to(Vector2(f.x,f.y-72)) < (140 if f.kind==2 else 96):
-					strike(f,48+level*6,true)
+				if not s.hits.has(f.seed) and s.p.distance_to(Vector2(f.x,f.y-72)) < (140 if f.boss else 96):
+					strike(f,s.power,true,s.element)
+					if relic(4):
+						slow=maxf(slow,1.0)
 					s.hits.append(f.seed)
 		elif s.p.distance_to(hero-Vector2(0,73)) < 67:
-			hurt(11)
+			hurt(11,s.element,s.power)
 			s.life = 0
 		if s.life<=0 or s.p.x < -60 or s.p.x > width+60:
 			shots.erase(s)
@@ -340,16 +465,17 @@ func tick(dt: float, axis: float, attacking: bool):
 		if f.hp <= 0:
 			foes.erase(f)
 		else:
-			update_foe(f,dt)
+			update_foe(f,dt*.45 if slow>0 else dt)
 	if foes.is_empty() and not ended:
 		if wave < 2:
 			wave += 1
 			spawn()
 			grace = maxf(grace,1.15)
-			effect(Vector2(width/2,142),"notice",1.7,"首领降临   玄岩王" if wave==2 else "第二波来袭")
+			effect(Vector2(width/2,142),"notice",1.7,"首领降临   "+NAMES[foes[0].kind] if wave==2 else "第二波来袭")
 		else:
 			ended = true
-			unlocked = maxi(unlocked,mini(2,stage+1))
-			cleared = cleared or stage == 2
+			earned=complete(float(hp)/max_hp,now)
+			if trial:
+				tokens[2]+=1
+				record("试炼玄令")
 			settled.emit(true)
-

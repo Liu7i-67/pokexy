@@ -1,49 +1,58 @@
 extends SceneTree
-
+var game
 func _initialize():
 	run.call_deferred()
 
-func shot(name):
+func shot(screen,name=""):
+	game.go(screen)
+	game.until=0
+	game.queue_redraw()
 	await process_frame
 	await process_frame
 	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png("res://build/"+name+".png")
+	root.get_texture().get_image().save_png("res://build/"+(name if name else screen)+".png")
 
 func run():
-	var scene = load("res://main.tscn").instantiate()
-	root.add_child(scene)
-	scene.set_physics_process(false)
-	scene.quiet = true
-	scene.b.level=1
-	scene.b.stage=0
-	scene.b.coins=0
-	scene.b.partner=-1
-	scene.b.collected=0
-	scene.b.begin()
-	await shot("start")
-	scene.mode="guide"
-	scene.queue_redraw()
-	await shot("guide")
-	scene.mode="play"
-	scene.b.stage=1
-	scene.queue_redraw()
-	await shot("gate")
-	scene.b.stage=2
-	scene.b.unlocked=2
-	scene.b.wave=2
-	scene.b.partner=1
-	scene.b.collected=7
-	scene.b.spawn()
-	scene.b.hero.x=scene.W*0.55
-	scene.b.act("flare",0)
-	scene.b.cooldown["flare"]=2.6
-	for i in 8:
-		scene.b.tick(1.0/60,1,true)
-	scene.queue_redraw()
-	await shot("action")
-	scene.mode="pause"
-	scene.queue_redraw()
+	game=load("res://main.tscn").instantiate()
+	game.readonly=true
+	root.add_child(game)
+	game.quiet=true
+	game.set_physics_process(false)
+	var b=game.b
+	await shot("world")
+	await shot("stage")
+	b.stage=5
+	await shot("stage","summit")
+	b.stage=0
+	game.action("seal")
+	await shot("seal")
+	game.action("contract")
+	await shot("team")
+	await shot("boon")
+	await shot("moves")
+	await shot("dex")
+	await shot("help")
+	await shot("stars")
+	b.begin()
+	await shot("play","start")
+	b.act("flare",0)
+	for i in 14:
+		b.tick(1.0/60,1,true)
+	await shot("play","action")
 	await shot("pause")
-	scene.queue_free()
+	b.earned=b.complete(.9,31)
+	await shot("win")
+	await shot("gear")
+	await shot("index")
+	await shot("forge")
+	b.adopt(b.individual(6))
+	b.leader=2
+	b.stage=4
+	b.begin()
+	b.wave=2
+	b.spawn()
+	b.ready=false
+	await shot("play","snowfield")
+	game.queue_free()
 	await process_frame
 	quit()

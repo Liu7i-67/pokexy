@@ -14,7 +14,8 @@ var sounds := {}
 var channels := []
 var audio_id := 0
 var quiet := false
-var mode := "play"
+var mode := "world"
+var readonly=false
 var touch := {}
 var held := {}
 var clock := 0.0
@@ -29,7 +30,11 @@ var buttons := {}
 var result_delay := 0.0
 
 func _ready():
-	for key in ["valley","gate","moon","garden","ember","portrait","poses","tails","bud","dusk","warden","icon","coin","leaf","dash","claw","leap","flare","call"]:
+	for kind in b.KINDS:
+		if kind!="ember":
+			for suffix in ["_face","_motion"]:
+				textures[kind+suffix]=load("res://art/"+kind+suffix+".png")
+	for key in ["sigils","silk","aureole","seals","sword","armor","ring","jar","book","seal","pouch","star","realm","spring","snow","summit","koi","bell","crane","frost","bloom","volt","valley","gate","moon","garden","ember","portrait","poses","tails","bud","dusk","warden","icon","coin","leaf","dash","claw","leap","flare","call"]:
 		textures[key] = load("res://art/"+key+".png")
 	for key in ["tap","hit","slash","roar","jump","fire","coin","hurt"]:
 		sounds[key] = load("res://sound/"+key+".wav")
@@ -44,18 +49,26 @@ func _ready():
 	layout()
 	get_tree().quit_on_go_back = false
 	var cfg = ConfigFile.new()
-	if cfg.load(SAVE)==OK:
-		for key in ["coins","level","partner","collected","stage","unlocked","cleared"]:
-			b.set(key,cfg.get_value("game",key,b.get(key)))
-		quiet = cfg.get_value("game","quiet",false)
+	if not readonly and cfg.load(SAVE)==OK:
+		var state=cfg.get_value("game","journey",{})
+		if state.is_empty() and cfg.has_section("game"):
+			for key in cfg.get_section_keys("game"):
+				state[key]=cfg.get_value("game",key)
+			DirAccess.copy_absolute(ProjectSettings.globalize_path(SAVE),ProjectSettings.globalize_path(SAVE+".v02"))
+		b.restore(state)
+		quiet=cfg.get_value("game","quiet",false)
 	b.begin()
 
 func save_game():
-	var cfg = ConfigFile.new()
-	for key in ["coins","level","partner","collected","stage","unlocked","cleared"]:
-		cfg.set_value("game",key,b.get(key))
+	if readonly:
+		return
+	var cfg=ConfigFile.new()
+	cfg.set_value("game","journey",b.export_data())
 	cfg.set_value("game","quiet",quiet)
-	cfg.save(SAVE)
+	if cfg.save(SAVE+".tmp")==OK:
+		var path=ProjectSettings.globalize_path(SAVE)
+		if DirAccess.rename_absolute(path+".tmp",path)!=OK:
+			push_error("存档替换失败")
 
 func sound(key):
 	if quiet:
@@ -98,21 +111,26 @@ func finish(won):
 	save_game()
 
 func toggle_pause():
-	if mode=="guide":
+	if mode=="world":
+		return
+	if mode in ["guide","pause"]:
 		mode="play"
 	elif mode=="play":
 		mode="pause"
-		save_game()
-	elif mode=="pause":
-		mode="play"
+	else:
+		mode="world"
 	clear_input()
+	save_game()
 
 func _notification(what):
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		toggle_pause()
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		if is_node_ready() and mode=="play" and not b.ready:
-			toggle_pause()
+		if is_node_ready():
+			if mode=="play" and not b.ready:
+				toggle_pause()
+			else:
+				save_game()
 		clear_input()
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
 		save_game()
@@ -185,33 +203,19 @@ func pointer(id,pos,down):
 			b.act(key,axis())
 			return
 
-func action(key):
-	sound("tap")
-	if key=="main":
-		if mode in ["pause","guide"]:
-			toggle_pause()
-		else:
-			if mode=="win":
-				b.stage = (b.stage+1)%3
-			mode="play"
-			b.begin()
-	elif key=="upgrade":
-		b.upgrade()
-	elif key=="audio":
-		quiet = not quiet
-	elif key.begins_with("pet"):
-		b.partner = int(key.right(1))
-	elif key.begins_with("map"):
-		b.stage = int(key.right(1))
-		mode="play"
-		clear_input()
-		b.begin()
-	save_game()
+func action(_key):
+	pass
+
+func draw_screen():
+	pass
+
+func feedback():
+	pass
 
 func _physics_process(dt):
 	result_delay = maxf(0,result_delay-dt)
+	clock+=dt
 	if mode=="play":
-		clock += dt
 		b.tick(dt,axis(),held.has(KEY_J) or touch.values().has("claw"))
 	queue_redraw()
 
@@ -251,11 +255,16 @@ func bar(pos,w,h,ratio,base,shine):
 func _draw():
 	draw_rect(Rect2(0,0,W,H),Color("10263b"))
 	transform()
+	buttons.clear()
+	if mode not in ["play","pause","win","loss","guide"]:
+		draw_screen()
+		feedback()
+		return
 	var cam = (b.hero.x/W-0.5)*-92
 	var shake = Vector2(sin(clock*105),cos(clock*133))*b.shake
-	var tint = [Color.WHITE,Color("ffcfad"),Color("8aabed")][b.stage]
+	var tint = [Color.WHITE,Color("ffcfad"),Color("8aabed"),Color("9dffde"),Color("b5e4ff"),Color("ff94c2")][b.stage]
 	var bg_size = Vector2(maxf(W+130,2100),H)
-	pic(["valley","gate","moon"][b.stage],Vector2(W/2+cam,405)+shake,bg_size)
+	pic(b.SCENES[b.stage],Vector2(W/2+cam,405)+shake,bg_size)
 	draw_rect(Rect2(0,753,W,H),Color("0c2236"))
 	pic("garden",Vector2(W/2+cam*0.33,359)+shake,Vector2(bg_size.x,810),tint)
 	for i in 23:
@@ -279,12 +288,17 @@ func _draw():
 			draw_line(start,pos,PAPER,54)
 	for f in b.foes:
 		if f.state=="warn":
-			var wide = f.kind==2 and f.turn%2==0
-			var length = 730 if wide else (495 if f.kind==2 else 208)
+			if f.ranged:
+				var start=b.enemy_emission(f)
+				var dir=(b.hero-Vector2(0,55)-start).normalized()
+				for angle in ([-.4,-.2,0,.2,.4] if f.boss else [0.0]):
+					draw_line(start,start+dir.rotated(angle)*375,Color("ff716c8a"),4,true)
+			var wide = f.boss and f.turn%2==0
+			var length = 730 if wide else (495 if f.boss else 208)
 			var left = f.x-length/2 if wide else f.x+minf(0,f.dir*length)
-			if f.kind!=1:
+			if not f.ranged:
 				box(Rect2(left,493,length,22),Color("f3422ac6"),Color("ffdd81"),2,10)
-			label("!",Vector2(f.x,f.y-[171,162,288][f.kind]),46,Color("ff4a31"),8,Color("fff0ae"))
+			label("!",Vector2(f.x,maxf(170,f.y-(249 if f.boss else 151)*f.unit.scale)),46,Color("ff4a31"),8,Color("fff0ae"))
 	for fx in b.effects:
 		if fx.kind=="ghost":
 			draw_hero(fx.p,fx.angle,15,Color(1,.68,.3,fx.ttl*2.4))
@@ -294,29 +308,138 @@ func _draw():
 	for s in b.shots:
 		var point: Vector2 = s.p
 		if s.good:
-			# Let the projectile leave the lantern, then rejoin its simulated trajectory.
+			# Animate from the creature-specific origin into the simulation track.
 			var age = 2.6-s.life
 			var muzzle = s.muzzle+s.v*age*0.40
 			point = muzzle.lerp(s.p,smoothstep(0.04,0.29,age))
+		elif s.has("muzzle"):
+			var age=4.5-s.life
+			point=(s.muzzle+s.v*age*.4).lerp(s.p,smoothstep(.02,.24,age))
 		transform(point,s.v.angle())
-		var color = Color("ff6026") if s.good else Color("af68ff")
-		var radius = 29 if s.good else 19
-		for i in range(7,-1,-1):
+		var color = Color(b.COLORS[s.element]) if s.good else Color("cf376c")
+		var radius = (29 if b.primary().kind==3 else 21) if s.good else 19
+		for i in range(7 if s.good and b.primary().kind==3 else 4,-1,-1):
 			disk(Vector2(-i*radius*0.45,0),radius*(1-i*.1),Color(color,1-i*.12))
-		disk(Vector2.ZERO,radius*.72,PAPER,GOLD,3)
+		if s.good and b.primary().kind!=3:
+			spell_shape(s.element,radius)
+		else:
+			disk(Vector2.ZERO,radius*.72,PAPER,GOLD,3)
 		transform()
 	for fx in b.effects:
 		draw_effect(fx)
 	hud()
-	if mode=="guide":
-		guide()
-	elif mode!="play":
-		overlay()
+	if mode!="play":
+		draw_screen()
+	feedback()
 
-func spirit(key,feet,height,dir,angle=0.0,tint=Color.WHITE,squash=1.0):
-	transform(feet,angle,Vector2(dir/squash,squash))
-	pic(key,Vector2(0,-height*.45),Vector2(height*1.1,height),tint)
+func spell_shape(element,radius):
+	var col=Color(b.COLORS[element])
+	var pts=PackedVector2Array()
+	match element:
+		"雷":
+			pts=PackedVector2Array([Vector2(-38,-9),Vector2(6,-11),Vector2(1,-2),Vector2(31,-3),Vector2(-12,18),Vector2(-6,6),Vector2(-33,9)])
+		"冰","金","土":
+			pts=PackedVector2Array([Vector2(30,0),Vector2(0,-20),Vector2(-29,0),Vector2(0,20)])
+		"木","风":
+			draw_arc(Vector2(-12,5),26,-2.2,1.52,22,PAPER,6,true)
+			pts=PackedVector2Array([Vector2(14,-3),Vector2(-14,-19),Vector2(-24,-5),Vector2(-8,6)])
+		_:
+			disk(Vector2.ZERO,radius*.72,PAPER,col,3)
+			return
+	draw_colored_polygon(pts,PAPER)
+	pts.append(pts[0])
+	draw_polyline(pts,col.darkened(.3),2,true)
+
+func sigil(k,center,diameter):
+	if k==3:
+		pic("flare",center,Vector2.ONE*diameter)
+	else:
+		var source=Rect2(k%5*288,floori(k/5.0)*288,288,288)
+		draw_texture_rect_region(textures.sigils,Rect2(center-Vector2.ONE*diameter*.5,Vector2.ONE*diameter),source)
+
+func signature_fx(k,anchor,t):
+	# Keep the eye line readable and contain the demo within the right page.
+	var col=Color(b.COLORS[b.ELEMENT[k]],1-t)
+	var bright=Color(PAPER,1-t)
+	var center=anchor+Vector2(0,-124)
+	var tip=b.emission(k,anchor,1,252)
+	if k in [0,8]:
+		for i in range(9 if k==8 else 6):
+			var a=TAU*i/(9 if k==8 else 6)+t*1.9
+			var at=center+Vector2(cos(a)*145,sin(a)*99)*(.87+.42*t)
+			transform(at,a+t*3,Vector2(.58,1.15))
+			disk(Vector2.ZERO,12,Color("ff7995",1-t) if k==8 else col,bright,2)
+		transform()
+	elif k in [1,9]:
+		for j in [-1,1]:
+			var edge=center+Vector2(152*j,-8)
+			var points=PackedVector2Array([edge,edge+Vector2(37*j,-62*t),edge+Vector2(26*j,15),edge+Vector2(78*j,-94*t)])
+			draw_polyline(points,col,12,true)
+			draw_polyline(points,bright,4,true)
+	elif k==2:
+		for i in 3:
+			transform(anchor,0,Vector2(1,.15))
+			draw_arc(Vector2.ZERO,72+t*128+i*19,0,TAU,64,Color(GOLD,1-t),8,true)
+		transform()
+	elif k==5:
+		for i in 3:
+			draw_arc(center+Vector2(-41,-16),101+i*19+t*51,-3.5,-2.1,40,bright,5,true)
+			draw_arc(tip-Vector2(53,5),61+i*12+t*49,-1.0,.84,40,Color(GOLD,1-t),5,true)
+	elif k==4:
+		for i in 7:
+			var a=fmod(t+i*.126,1.0)
+			disk(tip+Vector2(78*a,130*a*a-144*a),10-a*8,col,bright,2)
+	elif k==6:
+		for i in 3:
+			var at=tip+Vector2(19+t*48,(i-1)*t*65)
+			draw_arc(at-Vector2(60,0),60,-.86,.88,45,col,10,true)
+			draw_arc(at-Vector2(60,0),60,-.86,.88,45,bright,3,true)
+	elif k==7:
+		for i in 5:
+			var at=tip+Vector2(74+17*(i%2),0).rotated((i-2)*.63)*t
+			transform(at,(i-2)*.63)
+			draw_colored_polygon(PackedVector2Array([Vector2(-15,0),Vector2(2,-8),Vector2(19,0),Vector2(2,8)]),col)
+			draw_line(Vector2(-8,0),Vector2(15,0),bright,3)
+		transform()
+
+func portrait(k):
+	return "portrait" if k==3 else b.KINDS[k]+"_face"
+
+func portrait_at(k,at,diameter,lit=true):
+	disk(at,diameter*.5,Color("914222") if k==3 else INK,GOLD if lit else Color("78909a"),3)
+	pic(portrait(k),at,Vector2.ONE*(diameter-3),Color.WHITE if lit else Color("93a7bb"))
+
+# The procedural atlas has 4 columns. Ground contact is at (180,262).
+func pose(k,feet,height,dir,frame,tint=Color.WHITE):
+	if k==3:
+		transform(feet,0,Vector2(dir,1))
+		pic("ember",Vector2(0,-height*.46),Vector2(height*1.33,height),tint)
+	else:
+		transform(feet,0,Vector2(dir,1)*height/220.0)
+		var crop=Rect2(frame%4*360,floori(frame/4.0)*300,360,300)
+		draw_texture_rect_region(textures[b.KINDS[k]+"_motion"],Rect2(-180,-262,360,300),crop,tint)
 	transform()
+
+func rest_frame(k,time):
+	if fmod(time+float(k)*.42,3.65)>3.51:
+		return 2
+	if k in [1,6,9]:
+		return [0,3,1,4][int(time*6)%4]
+	return [0,1,1,0][int(time*3)%4]
+
+func attack_frame(progress):
+	return 5 if progress<.28 else (6 if progress<.68 else 7)
+
+func player_frame(frame):
+	if frame>=19:
+		return [5,6,6,7][(frame-19)%4]
+	if frame<5:
+		return rest_frame(b.primary().kind,clock)
+	if frame<=12:
+		return [3,1,4,0][int(clock*12)%4]
+	if frame==17:
+		return 6
+	return {13:10,14:11,15:6,16:8,18:1}.get(frame,0)
 
 func shadow(x,scale_by):
 	transform(Vector2(x,509),0,Vector2(scale_by,0.21*scale_by))
@@ -324,24 +447,45 @@ func shadow(x,scale_by):
 	disk(Vector2.ZERO,57,Color(0.16,0.1,0.19,0.18))
 	transform()
 
+func halo(u,pos):
+	if u.bless>=0:
+		transform(pos,0,Vector2(1,.3))
+		for i in 2:
+			draw_arc(Vector2.ZERO,73+9*i+4*sin(clock*6),0,TAU,56,Color(u.halo),5,true)
+		transform()
+
 func enemy(f,shake):
-	var h = [137,144,264][f.kind]
-	var pos = Vector2(f.x,f.y)+shake
-	shadow(f.x,h/170.0)
-	var bob = sin(clock*4+f.seed)
-	if f.kind==1:
-		pos.y += bob*12
+	var h=(232 if f.boss else 137)*f.unit.scale
+	var pos=Vector2(f.x,f.y)+shake
+	shadow(f.x,h/174.0)
+	halo(f.unit,pos)
+	var bob=sin(clock*4+f.seed)
+	if f.flying:
+		pos.y+=bob*10
 	elif f.state=="walk" and not b.ready:
-		pos.y -= absf(sin(clock*7+f.seed))*12
-	var squash = 0.87 if f.state=="warn" else 1.0+bob*.023
+		pos.y-=absf(sin(clock*7+f.seed))*12
+	var frame=9
+	if f.state=="warn":
+		frame=5
+	elif f.release>0:
+		frame=6 if f.release>.13 else 7
+	elif f.hurt>.08:
+		frame=8
+	elif f.state=="walk" and not b.ready:
+		frame=[3,9,4,9][int((clock+f.seed)*10)%4]
+	elif f.flying:
+		frame=[10,3,9,4][int((clock+f.seed)*6)%4]
 	if f.hurt>0:
 		pos.x+=sin(f.hurt*64)*6
-	spirit(b.KINDS[f.kind],pos,h,f.dir,0.12*f.dir if f.state=="charge" else 0.0,Color(1.8,1.35,1.35) if f.hurt>0.11 else Color.WHITE,squash)
-	if f.kind!=2 and f.state!="warn":
+	var tint=Color(1.8,1.35,1.35) if f.hurt>.11 else (Color("83d7ff") if b.slow>0 else Color.WHITE)
+	pose(f.kind,pos,h,f.dir,frame,tint)
+	var el=b.ELEMENT[f.kind]
+	if not f.boss and f.state!="warn":
 		bar(pos+Vector2(-47,-h-12),94,15,float(f.hp)/f.max,Color("ec4646"),Color("ff9c70"))
-	elif f.kind==2:
+		label(b.form(f.unit)+el,pos+Vector2(-65,-h-4),21,Color(b.COLORS[el]),5)
+	elif f.boss:
 		bar(Vector2(W/2-230,115),460,27,float(f.hp)/f.max,Color("ba2741"),Color("ff6955"))
-		label("玄岩王",Vector2(W/2,127),22)
+		label(b.form(f.unit)+b.NAMES[f.kind]+"  ·  "+el,Vector2(W/2,127),22)
 
 func hero_pose() -> int:
 	if b.dash>0:
@@ -361,10 +505,16 @@ func hero_pose() -> int:
 	return 4 if fmod(clock,3.7)>3.57 else int(clock*4)%4
 
 func lit_rings() -> int:
-	return clampi(floori(b.mp/25.0),0,4)
+	return clampi(floori(b.mp/float(b.cost())),0,4)
 
 func draw_hero(pos:Vector2,dir:float,frame:int,tint:Color):
-	var pixel_scale = 0.91
+	var u=b.primary()
+	if u.kind!=3:
+		if frame in range(5,13) or u.kind in [1,4,6,9]:
+			pos.y-=absf(sin(clock*9))*10
+		pose(u.kind,pos,166*u.scale,dir,player_frame(frame),tint)
+		return
+	var pixel_scale = 0.91*u.scale
 	var tail_angle = sin(clock*3.9)*0.054
 	if frame==15:
 		tail_angle=-0.37
@@ -394,20 +544,22 @@ func draw_hero(pos:Vector2,dir:float,frame:int,tint:Color):
 
 func player(shake):
 	var pos = b.hero+shake
-	shadow(pos.x,1)
+	shadow(pos.x,b.primary().scale)
+	halo(b.primary(),pos)
 	var frame = hero_pose()
 	if b.grace>0.8:
 		disk(pos-Vector2(0,82),113,Color(0.25,.83,1,.17),Color("89fafa"),5)
 	var dim = b.grace>0 and b.grace<.8 and sin(clock*32)>0
 	draw_hero(pos,b.face,frame,Color(1,1,1,.62) if dim else Color.WHITE)
 	if frame>=19:
+		var stroke=Color(1,.29,.06,.78) if b.primary().kind==3 else Color(b.COLORS[b.ELEMENT[b.primary().kind]])
 		transform(pos-Vector2(0,71),0,Vector2(b.face,1 if b.step!=2 else -1))
 		var radius = 178 if b.step==3 else 148
 		var end = lerpf(-.98,.74,1-b.swing/.2)
 		for i in 16:
 			var a = end-i*.088
 			var power = 1-i/16.0
-			draw_arc(Vector2.ZERO,radius,a-.092,a+.012,6,Color(1,.29,.06,.78*power),30*power,true)
+			draw_arc(Vector2.ZERO,radius,a-.092,a+.012,6,Color(stroke,stroke.a*power),30*power,true)
 			draw_arc(Vector2.ZERO,radius+3,a-.092,a+.012,6,Color(1,.98,.62,power),14*power,true)
 		transform()
 
@@ -433,8 +585,15 @@ func draw_effect(fx):
 			label("+"+fx.data,at+Vector2(39,0),27,GOLD)
 		"notice":
 			label(fx.data,pos,32,GOLD,7)
+		"burst":
+			for i in 2:
+				var col=Color(b.COLORS[fx.data[i]],1-t)
+				draw_arc(pos,64+t*(535+120*i),0,TAU,86,col,17*(1-t)+2,true)
+				for j in 9:
+					var dir=Vector2.RIGHT.rotated(j*TAU/9+t*(1 if i else -1))
+					draw_line(pos+dir*t*515,pos+dir*(t*515+86),col,8,true)
 		"ally":
-			spirit(b.KINDS[fx.data],pos-Vector2(0,t*45),122,1,0,Color(1,1,1,fade))
+			pose(fx.data,pos-Vector2(0,t*45),133,b.face,attack_frame(t),Color(1,1,1,fade))
 			draw_arc(pos,70+t*300,0,TAU,72,Color(.75,.64,1,1-t),7,true)
 
 
@@ -442,16 +601,16 @@ func hud():
 	var left = inset+88
 	var edge = W-inset
 	box(Rect2(left,28,311,95),Color("172b3beb"),Color("bd8248"),3,25)
-	label("焰  灵",Vector2(left+111,45),26,GOLD)
+	label(b.NAMES[b.primary().kind],Vector2(left+111,45),26,GOLD)
 	label("Lv."+str(b.level),Vector2(left+248,45),23)
 	bar(Vector2(left+27,61),266,29,float(b.hp)/b.max_hp,Color("e63936"),Color("ff8563"))
-	bar(Vector2(left+27,92),245,21,b.mp/100,Color("2483d0"),Color("66dffa"))
+	bar(Vector2(left+27,92),245,21,b.mp/b.max_mp,Color("2483d0"),Color("66dffa"))
 	label("%d / %d"%[b.hp,b.max_hp],Vector2(left+172,75),21,Color.WHITE,4)
-	label("%d / 100"%int(b.mp),Vector2(left+160,102),17,Color.WHITE,3)
+	label("%d / %d"%[int(b.mp),b.max_mp],Vector2(left+160,102),17,Color.WHITE,3)
 	disk(Vector2(left,76),61,INK,INK,8)
 	disk(Vector2(left,76),60,Color("af3823"),GOLD,4)
 	disk(Vector2(left,76),53,Color("ff9e29"),Color("ffe596"),2)
-	pic("portrait",Vector2(left,78),Vector2(116,116))
+	pic(portrait(b.primary().kind),Vector2(left,78),Vector2(116,116))
 	var center = W/2
 	box(Rect2(center-163,23,326,72),Color("183344e3"),Color("f1c891"),3,36)
 	for side in [-1,1]:
@@ -484,20 +643,37 @@ func hud():
 		var c = controls[key]
 		var pt = Vector2(c.x,c.y)
 		var rad = c.z*(0.91 if touch.values().has(key) else 1.0)
-		pic(key,pt,Vector2.ONE*rad*2)
+		var charged=key=="call" and b.partner>=0 and b.energy==100
+		if charged:
+			disk(pt,rad+7+sin(clock*7)*5,Color("ffb03466"),GOLD,4)
+		var native=key=="flare" and b.primary().move==b.primary().kind
+		if native:
+			sigil(b.primary().kind,pt,rad*2)
+		else:
+			pic(key,pt,Vector2.ONE*rad*2)
+		if key=="call" and b.partner>=0 and b.energy>0:
+			draw_arc(pt,rad*.98,-PI/2,-PI/2+TAU*b.energy/100.0,60,GOLD,6,true)
+		if key=="flare" and not native and b.spell()[1]!="火":
+			disk(pt,rad*.58,Color("21384c"),Color(b.COLORS[b.spell()[1]]),3)
+			label(b.spell()[1],pt,38,Color(b.COLORS[b.spell()[1]]))
 		if key=="call" and b.partner>=0:
-			pic(b.KINDS[b.partner],pt,Vector2(rad*1.55,rad*1.41))
+			pic(portrait(b.partner),pt,Vector2.ONE*rad*1.51)
 		var cd = b.cooldown.get(key,0.0)
-		if key=="call" and b.partner<0 or key=="flare" and b.mp<25:
+		if key=="call" and b.partner<0 or key=="flare" and b.mp<b.cost():
 			disk(pt,rad*.81,Color("0d183184"))
-		elif cd>0 and key not in ["claw","leap"]:
+		elif cd>0 and not charged and key not in ["claw","leap"]:
 			disk(pt,rad*.81,Color("0d1831af"))
 			draw_arc(pt,rad*.76,-PI/2,-PI/2+TAU*(1-cd/b.REUSE[key]),56,GOLD,4,true)
 			label("%.1f"%cd,pt,30)
-		label(LABELS[key],pt+Vector2(0,rad*.78),26 if key=="claw" else 22,Color.WHITE,6)
+		label("合鸣" if charged else (b.spell()[0] if key=="flare" else LABELS[key]),pt+Vector2(0,rad*.78),26 if key=="claw" else 22,Color.WHITE,6)
+	if not b.ready:
+		label("%02d:%02d"%[int(b.now/60),int(b.now)%60],Vector2(center,705),27,GOLD)
+		if b.partner>=0:
+			bar(Vector2(center-142,737),284,21,b.energy*.01,Color("d26c1d"),GOLD)
+			label("点召唤释放合鸣" if b.energy==100 else "合鸣   %d%%"%b.energy,Vector2(center,774),22,PAPER)
 	if b.ready:
 		label("滑动摇杆移动    长按普攻连击",Vector2(center,697),26,PAPER,6)
-		label("点左上头像查看灵兽志",Vector2(center,736),22,GOLD,4)
+		label("点左上头像查看战斗信息" if not b.trial else "试炼   ·   "+["破釜","踏风","同心"][b.blessing],Vector2(center,736),22,GOLD,4)
 
 func menu_button(key,txt,area:Rect2,active=true,bright=false,px=27):
 	var bg = Color("f4ab43") if bright else Color("29495e")
@@ -507,66 +683,3 @@ func menu_button(key,txt,area:Rect2,active=true,bright=false,px=27):
 	label(txt,area.get_center(),px,INK if bright else (PAPER if active else Color("95a7b5")),0)
 	if active:
 		buttons[key]=area
-
-func guide():
-	buttons.clear()
-	var cx = W/2
-	draw_rect(Rect2(0,-offset_y,W,H),Color("0b182aaa"))
-	box(Rect2(cx-500,106,1000,598),Color("14293bfc"),GOLD,4,34)
-	box(Rect2(cx-488,118,976,574),Color.TRANSPARENT,Color("805c45"),2,25)
-	label("灵 兽 志",Vector2(cx,171),38,GOLD)
-	var portrait = Vector2(cx-262,385)
-	disk(portrait,167,Color("235062"),Color("4c7984"),3)
-	disk(portrait,148,Color("2b626f"),Color("367883"),2)
-	pic("ember",portrait+Vector2(0,4),Vector2(424,318))
-	label("焰灵",Vector2(cx+10,276),47,PAPER,0)
-	label("灯尾狸    火系",Vector2(cx+258,280),30,GOLD,0)
-	draw_line(Vector2(cx-36,323),Vector2(cx+411,323),Color("886645"),2)
-	var lines=["枫溪的灯尾狸会收集快熄灭的火星。","入夜后，它用尾火为山路上的旅人","点灯。遇敌时，尾火会跃入杖头。"]
-	for i in lines.size():
-		draw_string(FONT,Vector2(cx-38,378+42*i),lines[i],HORIZONTAL_ALIGNMENT_LEFT,-1,25,PAPER)
-	draw_string(FONT,Vector2(cx-38,534),"每亮一圈尾纹，就能发射一枚炎弹。",HORIZONTAL_ALIGNMENT_LEFT,-1,25,GOLD)
-	menu_button("main","返回战斗",Rect2(cx-156,589,312,70),true,true,30)
-
-func overlay():
-	buttons.clear()
-	var cx = W/2
-	draw_rect(Rect2(0,-offset_y,W,H),Color("0b182aa0"))
-	box(Rect2(cx-435,54,870,702),Color("14293bfc"),GOLD,4,35)
-	box(Rect2(cx-422,67,844,676),Color.TRANSPARENT,Color("805c45"),2,26)
-	var title = "暂停冒险"
-	var caption = "点击已解锁的关卡可重新挑战"
-	var main = "继续战斗"
-	if mode=="win":
-		title = "灵山通关" if b.stage==2 else "挑战成功"
-		caption = "本关获得  "+str(b.gain)+"  枚灵币"
-		main = "再战第一关" if b.stage==2 else "前往下一关"
-	elif mode=="loss":
-		title = "再接再厉"
-		caption = "已保留  "+str(b.gain)+"  枚灵币和结契伙伴"
-		main = "重新挑战"
-	label(title,Vector2(cx,115),47,GOLD)
-	label(caption,Vector2(cx,168),25)
-	for i in 3:
-		var area = Rect2(cx-375+i*255,208,240,64)
-		menu_button("map"+str(i),b.CHAPTERS[i] if i<=b.unlocked else "未解锁",area,i<=b.unlocked,i==b.stage)
-	label("选择出战伙伴",Vector2(cx,313),27,GOLD)
-	for i in 3:
-		var area = Rect2(cx-375+i*255,343,240,124)
-		var known = b.collected & (1<<i) != 0
-		var chosen = b.partner==i
-		box(area,Color("365d62") if chosen else Color("203b51"),GOLD if chosen else Color("526578"),3,17)
-		var at = area.get_center()
-		pic(b.KINDS[i],at-Vector2(60,0),Vector2(106,96),Color.WHITE if known else Color("73828b"))
-		label(b.NAMES[i],at+Vector2(49,-20),25,GOLD if chosen else PAPER)
-		label(["群攻回血","雷霆群攻","群攻护盾"][i] if known else "击败结契",at+Vector2(49,19),22,Color("b6d7df"),0)
-		if known:
-			buttons["pet"+str(i)]=area
-	pic("coin",Vector2(cx-347,527),Vector2(50,50))
-	label(str(b.coins),Vector2(cx-268,527),31,GOLD)
-	label("焰灵  Lv."+str(b.level),Vector2(cx-61,527),27)
-	menu_button("upgrade","强化  "+str(b.price())+" 灵币" if b.level<10 else "已满级",Rect2(cx+86,492,288,70),b.coins>=b.price() and b.level<10)
-	label("强化提升攻击与生命上限，恢复 36 点生命",Vector2(cx,594),23,Color("bedada"),0)
-	menu_button("audio","音效关" if quiet else "音效开",Rect2(cx-333,638,202,77))
-	menu_button("main",main,Rect2(cx-98,638,432,77),true,true,33)
-

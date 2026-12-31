@@ -1,0 +1,34 @@
+extends SceneTree
+
+# Offline specimen tour with an isolated collection. Does not unlock anything in a save.
+const KINDS=[0,8,1,9,2,4,5,6,7]
+var scene
+var tick=0
+
+func _initialize():
+	start.call_deferred()
+
+func start():
+	scene=load("res://main.tscn").instantiate()
+	scene.readonly=true
+	root.add_child(scene)
+	scene.set_physics_process(false)
+	scene.b.rng.seed=81
+	for k in KINDS:
+		scene.b.adopt(scene.b.individual(k))
+	scene.action("dex")
+
+func _process(_delta):
+	if scene==null:
+		return false
+	var i=int(tick/78)
+	if i>=KINDS.size():
+		return true
+	if tick%78==0:
+		scene.action("kind"+str(KINDS[i]))
+	if tick%78==23:
+		scene.action("show")
+	scene.clock+=1.0/30
+	scene.queue_redraw()
+	tick+=1
+	return false
