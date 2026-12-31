@@ -36,7 +36,7 @@ func _ready():
 		if kind!="ember":
 			for suffix in ["_face","_motion"]:
 				textures[kind+suffix]=load("res://art/"+kind+suffix+".png")
-	for key in ["plaque","status","terrace","eaves","silk","aureole","realm","spring","snow","summit","koi","bell","crane","frost","bloom","volt","valley","gate","moon","garden","ember","portrait","poses","tails","bud","dusk","warden","leaf"]:
+	for key in ["plaque","status","terrace","eaves","silk","aureole","sea","realm","spring","snow","summit","koi","bell","crane","frost","bloom","volt","valley","gate","moon","garden","ember","portrait","poses","tails","bud","dusk","warden","leaf"]:
 		textures[key]=load("res://art/"+key+".png")
 	for i in Glyphs.NAMES.size():
 		var tile=AtlasTexture.new()
@@ -401,12 +401,17 @@ func _draw():
 	draw_loot()
 	for s in b.shots:
 		var point: Vector2 = s.p
-		if s.good:
-			# Animate from the creature-specific origin into the simulation track.
-			var age = 2.6-s.life
-			var muzzle = s.muzzle+s.v*age*0.40
-			point = muzzle.lerp(s.p,smoothstep(0.04,0.29,age))
-		elif s.has("muzzle"):
+		if s.has("basic"):
+			var scale_by=.78 if s.basic==3 else .56
+			transform(point,s.v.angle(),Vector2.ONE*scale_by)
+			var tint=Color(b.COLORS[s.element])
+			for i in range(5,0,-1):
+				disk(Vector2(-i*14,0),22-i*3,Color(tint,1-i*.16))
+			disk(Vector2.ZERO,24,tint)
+			spell_shape(s.element,21)
+			transform()
+			continue
+		if not s.good and s.has("muzzle"):
 			var age=4.5-s.life
 			point=(s.muzzle+s.v*age*.4).lerp(s.p,smoothstep(.02,.24,age))
 		transform(point,s.v.angle())
@@ -657,8 +662,16 @@ func player(shake):
 	if b.grace>0.8:
 		disk(pos-Vector2(0,82),113,Color(0.25,.83,1,.17),Color("89fafa"),5)
 	var dim = b.grace>0 and b.grace<.8 and sin(clock*32)>0
-	draw_hero(pos,b.face,frame,Color(1,1,1,.62) if dim else Color.WHITE)
-	if frame>=19:
+	var firing=frame>=19 and b.primary().kind in b.RANGED_BASIC
+	draw_hero(pos,b.shot_face if firing or frame==17 else b.face,frame,Color(1,1,1,.62) if dim else Color.WHITE)
+	if firing:
+		var u=b.primary()
+		var origin=b.player_emission(pos)
+		var strength=b.swing/.2
+		var tint=Color(b.COLORS[b.ELEMENT[u.kind]])
+		disk(origin,26*strength,Color(tint,strength*.65))
+		draw_arc(origin,34-21*strength,0,TAU,28,Color(PAPER,strength),3,true)
+	elif frame>=19:
 		var stroke=Color(1,.29,.06,.78) if b.primary().kind==3 else Color(b.COLORS[b.ELEMENT[b.primary().kind]])
 		transform(pos-Vector2(0,71),0,Vector2(b.face,1 if b.step==1 else -1))
 		var radius = 178 if b.step==3 else 148

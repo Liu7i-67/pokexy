@@ -1,6 +1,7 @@
 extends "res://src/game.gd"
 ## Menus share the battle canvas, so world and battle use the same safe area.
-const PLACES=[Vector2(210,510),Vector2(418,281),Vector2(685,454),Vector2(876,244),Vector2(1085,497),Vector2(1260,243)]
+var chart=preload("res://src/world_map.gd").new()
+var islands=[]
 const AQUA=Color("83ead9")
 const MUTED=Color("accccf")
 const LACQUER=Color("231c32fc")
@@ -27,6 +28,60 @@ var x0:float:
 	get: return W*.5-720
 var cx:float:
 	get: return W*.5
+
+func _ready():
+	for scene in b.SCENES:
+		islands.append(load("res://art/island_"+scene+".png"))
+	super._ready()
+	chart.reveal(b.SCENES[b.stage])
+
+func layout():
+	super.layout()
+	chart.viewport=Rect2(inset,100,W-2*inset,550)
+	chart.constrain()
+
+func clear_input():
+	super.clear_input()
+	chart.fingers.clear()
+
+func _input(event):
+	if mode!="world" or event is InputEventKey:
+		super._input(event)
+		return
+	if not (event is InputEventMouse or event is InputEventScreenTouch or event is InputEventScreenDrag):
+		return
+	var pt=event.position-Vector2(0,offset_y)
+	if event is InputEventMouseButton and event.button_index!=MOUSE_BUTTON_LEFT:
+		if event.pressed and chart.viewport.has_point(pt):
+			if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+				chart.zoom_at(pt,1.15 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1/1.15)
+		return
+	var id=-1 if event is InputEventMouse else event.index
+	if event is InputEventMouseMotion or event is InputEventScreenDrag:
+		chart.drag(id,pt)
+		return
+	if event is InputEventScreenTouch and event.canceled:
+		chart.fingers.erase(id)
+	elif event.pressed:
+		# Once a gesture begins, a second finger belongs to it even over a menu.
+		if chart.fingers.is_empty():
+			for key in buttons:
+				if buttons[key].has_point(pt):
+					match key:
+						"closer": chart.zoom_at(chart.viewport.get_center(),1.22)
+						"farther": chart.zoom_at(chart.viewport.get_center(),1/1.22)
+						"home": chart.reset()
+						"portrait": action("team")
+						_: action(key)
+					return
+			if pt.y<100 or pt.y>=664:
+				return
+		chart.press(id,pt)
+	elif chart.release(id,pt):
+		for i in b.SCENES.size():
+			if chart.contains(chart.PLACES[b.SCENES[i]],pt):
+				action("isle"+str(i))
+				return
 
 func tell(msg):
 	notice=msg
@@ -88,7 +143,7 @@ func pager(n,y=682,x=130,w=385):
 	use_button("next","下页",x+w-120,y,120,60,false,page<n-1,23)
 
 func draw_screen():
-	if mode not in ["pause","guide","win","loss","leave_prompt"] and bag_return=="":
+	if mode not in ["world","pause","guide","win","loss","leave_prompt"] and bag_return=="":
 		pic("realm",pos(720,405),Vector2(maxf(2100,W),810))
 	match mode:
 		"world": world()
@@ -115,38 +170,59 @@ func confirm_dialog(title,detail,key,accept):
 	use_button("back","取消",423,453,265,77)
 	use_button(key,accept,752,453,265,77,true)
 
+func draw_island(i):
+	var at=chart.screen_point(chart.PLACES[b.SCENES[i]])
+	var z=chart.zoom*chart.ISLAND_SCALE
+	var rect=Rect2(at-Vector2(200,174)*z,Vector2(400,320)*z)
+	if not rect.intersects(Rect2(0,-offset_y,W,664+offset_y)):
+		return
+	var lit=i<=b.unlocked
+	var tex=islands[i]
+	var tile=tex.get_size()*Vector2(.5,1)
+	transform(at,0,Vector2(z,z*.27))
+	disk(Vector2(0,216),175,Color("11375466"),Color("9afbf4aa"),5)
+	draw_arc(Vector2(0,216),183,.22,2.61,64,Color("e7ffffab"),3,true)
+	transform()
+	if lit:
+		draw_texture_rect_region(tex,rect,Rect2(Vector2(tile.x,0),tile))
+	draw_texture_rect_region(tex,rect,Rect2(Vector2.ZERO,tile),Color.WHITE if lit else Color("d1e0ec"))
+	# Scale the painting freely but keep the two lines legible at both limits.
+	var magnify=chart.label_scale()
+	transform(at+Vector2(0,98*z),0,Vector2.ONE*magnify)
+	var trim=GOLD if lit else Color("94c4cd")
+	box(Rect2(-94,-32,188,75),Color("0c213772"),Color.TRANSPARENT,0,22)
+	box(Rect2(-94,-36,188,73),Color("302137f7") if lit else Color("152c43f2"),trim,2,20)
+	for side in [-1,1]:
+		var x=side*71
+		draw_colored_polygon(PackedVector2Array([Vector2(x,-20),Vector2(x+5,-13),Vector2(x,-6),Vector2(x-5,-13)]),trim)
+	label(b.CHAPTERS[i],Vector2(0,-13),28,PAPER,0)
+	label("推荐 Lv.%d"%b.RECOMMENDED[i],Vector2(0,17),21,GOLD if lit else Color("afe4e9"),0)
+	transform()
+
+func map_controls(right):
+	var middle=Vector2(right-106,603)
+	box(Rect2(middle-Vector2(109,34),Vector2(218,68)),LACQUER,COPPER,3,32)
+	for i in 3:
+		var at=middle+Vector2(70*(i-1),0)
+		buttons[["farther","home","closer"][i]]=Rect2(at-Vector2(35,34),Vector2(70,68))
+		if i==1:
+			draw_arc(at,13,0,TAU,32,AQUA,3,true)
+			disk(at,4,AQUA)
+			for dir in [Vector2.LEFT,Vector2.UP,Vector2.RIGHT,Vector2.DOWN]:
+				draw_line(at+dir*11,at+dir*21,AQUA,3,true)
+		else:
+			var disabled=chart.zoom<=(chart.MIN_ZOOM+.001) if i==0 else chart.zoom>=chart.MAX_ZOOM-.001
+			var tint=MUTED.darkened(.4) if disabled else GOLD
+			draw_line(at-Vector2(13,0),at+Vector2(13,0),tint,5,true)
+			if i==2:
+				draw_line(at-Vector2(0,13),at+Vector2(0,13),tint,5,true)
+
 func world():
-	# Dotted routes follow the six painted islands.
-	for i in 5:
-		var start=PLACES[i]
-		var end=PLACES[i+1]
-		for j in range(3,15):
-			var t=j/17.0
-			var q=start.lerp(end,t)+Vector2(0,51*sin(t*PI))
-			disk(pos(q.x,q.y),5.7,GOLD if i<b.unlocked else Color("fff4c8c6"),Color("345465"),1.7)
-	for i in 6:
-		var x=PLACES[i].x
-		var y=PLACES[i].y
-		var open=i<=b.unlocked
-		var focus=i==b.stage
-		if focus:
-			var a=clock*2.8
-			transform(pos(x,y-9),0,Vector2(1,.32))
-			draw_arc(Vector2.ZERO,124+6*sin(a),0,TAU,80,Color("ffef99"),6,true)
-			transform()
-			beast(b.primary().kind,x-66,y-42+sin(a)*4,108)
-		if not open:
-			art("lock",x,y-31,68)
-		box(area(x-101,y+3,202,60),Color("0d263b98"),Color.TRANSPARENT,0,26)
-		box(area(x-101,y-2,202,55),Color("aa3825") if focus else (LACQUER if open else Color("23394aed")),GOLD if open else MUTED,3,24)
-		txt(str(i+1)+"  "+b.CHAPTERS[i],x,y+24,28,PAPER if open else MUTED)
-		if open:
-			star_row(x,y+61,b.stars[i])
-		buttons["isle"+str(i)]=area(x-101,y-99,202,177)
-	for j in 25:
-		var f=fposmod(j*531-clock*28,2100)-330
-		var y=fposmod(j*111+clock*(13+j%13),642)
-		disk(pos(f,y),2+j%3,Color("fffdaaba"))
+	var sea_size=Vector2(2200,960)*maxf(1.0,maxf(W/2200,H/960))
+	var drift=((chart.HOME-chart.center)*.12).clamp((Vector2(W,H)-sea_size)/2,(sea_size-Vector2(W,H))/2)
+	pic("sea",Vector2(cx,405)+drift,sea_size)
+	for i in b.SCENES.size():
+		draw_island(i)
 	var left=inset+28
 	var right=W-inset-28
 	box(Rect2(left+45,28,302,76),LACQUER,COPPER,3,30)
@@ -154,12 +230,12 @@ func world():
 	pic(portrait(b.primary().kind),Vector2(left+53,68),Vector2(102,102))
 	label(b.NAMES[b.primary().kind]+"   Lv."+str(b.level),Vector2(left+211,53),28,PAPER,0)
 	label("助战  "+(b.NAMES[b.partner] if b.partner>=0 else "待结契"),Vector2(left+211,84),22,AQUA,0)
-	buttons.team=Rect2(left,11,352,112)
+	buttons.portrait=Rect2(left,11,352,112)
 	pic("plaque",pos(720,48),Vector2(495,95))
 	txt("灵 兽 行 记",720,48,38,GOLD)
 	box(Rect2(right-432,27,334,73),LACQUER,COPPER,3,32)
 	pic("star",Vector2(right-391,64),Vector2.ONE*48)
-	label(str(b.star_sum())+"/18",Vector2(right-315,64),26,PAPER,0)
+	label("%d/%d"%[b.star_sum(),b.CHAPTERS.size()*3],Vector2(right-315,64),26,PAPER,0)
 	pic("coin",Vector2(right-226,64),Vector2.ONE*48)
 	label(str(b.coins),Vector2(right-151,64),27,GOLD,0)
 	pic("help",Vector2(right-43,63),Vector2.ONE*91)
@@ -187,17 +263,19 @@ func world():
 	box(btn,Color("cf4a22"),GOLD,4,27)
 	box(btn.grow(-8),Color.TRANSPARENT,Color("e28d41"),2,22)
 	pic("fight",btn.get_center()-Vector2(83,0),Vector2.ONE*78)
-	label("出发",btn.get_center()+Vector2(34,0),36,PAPER,4,Color("822f1b"))
+	label("出发",btn.get_center()+Vector2(34,-14),33,PAPER,4,Color("822f1b"))
+	label(b.CHAPTERS[b.stage],btn.get_center()+Vector2(34,21),22,PAPER,2,Color("822f1b"))
+	map_controls(right)
 	buttons.main=btn
 	if b.team.size()==1 and b.marks.size()>0 and b.tokens[4]>0 and b.marks[0].kind==0:
-		art("gift",610,604,95)
-		portrait_at(0,pos(702,604),73)
-		art("token4",784,604,80)
-		art("forward",858,604,65)
-		buttons.gift=area(555,552,352,102)
+		var gift=Vector2(left+82,177)
+		box(Rect2(gift-Vector2(80,33),Vector2(160,66)),LACQUER,GOLD,2,32)
+		pic("gift",gift-Vector2(40,0),Vector2.ONE*83)
+		portrait_at(0,gift+Vector2(40,0),61)
+		buttons.gift=Rect2(gift-Vector2(82,42),Vector2(164,84))
 
 func stage_info():
-	heading(b.CHAPTERS[b.stage],"第 %d 关     ·     推荐 Lv.%d"%[b.stage+1,b.stage*2+1])
+	heading(b.CHAPTERS[b.stage],"第 %d 关     ·     推荐 Lv.%d"%[b.stage+1,b.RECOMMENDED[b.stage]])
 	var boss=b.WAVES[b.stage][2][0]
 	box(area(128,182,565,365),DARK,COPPER,3,16)
 	pic(b.SCENES[b.stage],pos(410,364),Vector2(554,351))
@@ -352,13 +430,13 @@ func dex():
 	txt(b.STORY[kind],931,568,25,pigment)
 	draw_line(pos(644,602),pos(1218,602),Color("d4a464"),2)
 	var where=[]
-	for i in 6:
+	for i in b.WAVES.size():
 		for row in b.WAVES[i]:
 			if row.has(kind):
 				where.append(str(i+1))
 				break
 	txt("出没关卡   "+"、".join(where)+"     基础契约率  %d%%"%roundi(b.RATE[kind]*100),931,633,23,pigment)
-	txt("专属  "+b.MOVES[kind][0]+"    ·    掉落  "+b.MOVES[b.STONE[kind]][0]+"石",931,673,24,accent)
+	txt(b.basic_style(kind)+"    ·    专属  "+b.MOVES[kind][0]+"    ·    掉落  "+b.MOVES[b.STONE[kind]][0]+"石",931,673,24,accent)
 	if lit:
 		transform(pos(1211,249),.13)
 		box(Rect2(-26,-25,52,50),Color.TRANSPARENT,accent,3,6)
@@ -384,7 +462,7 @@ func roster():
 	specimen(u,667,284,169)
 	txt(b.form(u)+b.NAMES[u.kind]+"   Lv."+str(u.lv),1035,208,31,GOLD)
 	xp_bar(u,pos(841,234),386)
-	txt(b.talent(u),1035,275,23,AQUA)
+	txt(b.talent(u)+"   ·   "+b.basic_style(u.kind),1035,275,23,AQUA)
 	var info=[]
 	if u.boost>=0:
 		info.append(b.STAT[u.boost]+" +30%")
@@ -674,7 +752,7 @@ func result():
 	if paused:
 		menu_icon("main","resume",area(1004,648,210,101))
 	else:
-		use_button("main","下一关" if won and b.stage<5 else "整备队伍",946,659,346,77,true)
+		use_button("main","下一关" if won and b.stage+1<b.CHAPTERS.size() else "整备队伍",946,659,346,77,true)
 
 
 func go(screen):
@@ -760,7 +838,7 @@ func action(key):
 				"pause","guide": toggle_pause()
 				"stage": enter()
 				"win","loss":
-					if mode=="win" and b.stage<5:
+					if mode=="win" and b.stage+1<b.CHAPTERS.size():
 						b.stage+=1
 						go("stage")
 					else:
@@ -778,8 +856,9 @@ func action(key):
 			rank=4
 			go("seal")
 		"world":
-			if mode=="win" and not b.trial and b.stage<5 and b.stage<b.unlocked:
+			if mode=="win" and not b.trial and b.stage+1<b.CHAPTERS.size() and b.stage<b.unlocked:
 				b.stage+=1
+				chart.reveal(b.SCENES[b.stage])
 			go("world")
 		"show": preview_until=clock+1.22
 		"audio": quiet=not quiet

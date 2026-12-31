@@ -115,6 +115,7 @@ func run():
 		b.finish_looting()
 		check(b.ended and b.tokens[2]>tokens and b.haul.has("试炼玄令"),"trial drops")
 		scene.action("world")
+	map_navigation(scene)
 	field_controls(scene)
 	scene.queue_free()
 	await process_frame
@@ -168,9 +169,78 @@ func run():
 	route_and_loot()
 	growth()
 	combat()
+	ranged_attacks()
+	projectile_direction()
 	systems()
 	print("FAILED" if failed else "PASS")
 	quit(1 if failed else 0)
+
+func map_touch(scene,id,point,pressed):
+	var event=InputEventScreenTouch.new()
+	event.index=id
+	event.position=point+Vector2(0,scene.offset_y)
+	event.pressed=pressed
+	scene._input(event)
+
+func map_navigation(scene):
+	scene.b=Battle.new()
+	scene.go("world")
+	var chart=scene.chart
+	chart.reset()
+	var first=chart.screen_point(chart.PLACES.valley)
+	var gate=chart.screen_point(chart.PLACES.gate)
+	map_touch(scene,0,gate,true)
+	map_touch(scene,0,gate,false)
+	check(scene.mode=="world" and scene.notice.contains("枫溪古道"),"locked map")
+	map_touch(scene,0,first,true)
+	var drag=InputEventScreenDrag.new()
+	drag.position=first+Vector2(83,scene.offset_y)
+	scene._input(drag)
+	map_touch(scene,0,first+Vector2(83,0),false)
+	check(scene.mode=="world" and chart.screen_point(chart.PLACES.valley).is_equal_approx(first+Vector2(83,0)),"drag without entering")
+	chart.reset()
+	map_touch(scene,0,first,true)
+	map_touch(scene,1,first+Vector2(200,0),true)
+	drag.index=1
+	drag.position=first+Vector2(300,scene.offset_y)
+	scene._input(drag)
+	map_touch(scene,1,first+Vector2(300,0),false)
+	map_touch(scene,0,first,false)
+	check(is_equal_approx(chart.zoom,1.5) and chart.screen_point(chart.PLACES.valley).is_equal_approx(first),"pinch anchor")
+	check(scene.mode=="world" and chart.fingers.is_empty(),"pinch does not select")
+	var mouse=InputEventMouseButton.new()
+	mouse.position=first+Vector2(0,scene.offset_y)
+	mouse.pressed=true
+	mouse.button_index=MOUSE_BUTTON_WHEEL_DOWN
+	scene._input(mouse)
+	check(chart.zoom<1.5 and chart.zoom>1.0,"mouse wheel")
+	mouse.button_index=MOUSE_BUTTON_LEFT
+	scene._input(mouse)
+	var motion=InputEventMouseMotion.new()
+	motion.position=mouse.position+Vector2(40,25)
+	scene._input(motion)
+	mouse.position=motion.position
+	mouse.pressed=false
+	scene._input(mouse)
+	check(scene.mode=="world" and chart.screen_point(chart.PLACES.valley).is_equal_approx(first+Vector2(40,25)),"mouse drag")
+	mouse.pressed=true
+	scene._input(mouse)
+	mouse.pressed=false
+	scene._input(mouse)
+	check(scene.mode=="stage" and scene.b.stage==0,"tap transformed island")
+	scene.go("world")
+	chart.zoom_at(first,50)
+	check(chart.zoom==chart.MAX_ZOOM,"zoom in limit")
+	chart.zoom_at(first,.001)
+	check(chart.zoom==chart.MIN_ZOOM,"zoom out limit")
+	chart.reset()
+	map_touch(scene,0,first,true)
+	scene.clear_input()
+	map_touch(scene,0,first,false)
+	check(scene.mode=="world","interrupted gesture")
+	check(scene.b.RECOMMENDED.size()==scene.b.CHAPTERS.size(),"recommendations match chapters")
+	for key in scene.b.SCENES:
+		check(chart.PLACES.has(key),"map placement "+key)
 
 func field_controls(scene):
 	var b=Battle.new()
@@ -383,6 +453,102 @@ func combat():
 	for i in 330:
 		b.tick(1.0/60,0,false)
 	check(b.frenzy==0,"burst expires")
+
+func ranged_attacks():
+	for k in 10:
+		var b=Battle.new()
+		b.rng.seed=39
+		b.team[0]=b.individual(k)
+		b.begin()
+		advance(b)
+		var near=b.foes[0]
+		var far=b.foes[2]
+		b.foes.remove_at(1)
+		for f in b.foes:
+			f.hp=1000
+			f.x=b.hero.x+(480 if f==near else 560)
+			f.state="rest"
+			f.timer=5
+		b.mp=0
+		b.act("claw",0)
+		if k not in [1,4,6,8,9]:
+			check(b.shots.is_empty() and near.hp==1000,"melee stays close "+b.NAMES[k])
+			continue
+		check(b.shots.size()==1 and near.hp==1000 and b.mp==0,"ranged projectile "+b.NAMES[k])
+		for i in 26:
+			b.tick(1.0/60,0,false)
+		check(near.hp<1000 and far.hp==1000 and b.shots.is_empty() and b.energy>0 and b.mp>=4,"single impact "+b.NAMES[k])
+		b.step=2
+		b.attack_window=.5
+		b.act("claw",0)
+		for i in 22:
+			b.tick(1.0/60,0,false)
+		check(near.lift>0 and far.hp==1000,"ranged launcher "+b.NAMES[k])
+		b.begin()
+		advance(b)
+		b.foes.resize(1)
+		near=b.foes[0]
+		near.x=b.hero.x-38
+		var health=near.hp
+		b.act("claw",1)
+		b.tick(1.0/60,0,false)
+		check(near.hp==health and b.shots.size()==1 and b.shots[0].v==Vector2(1060,0),"ignore foe behind "+b.NAMES[k])
+		b.cooldown.claw=0
+		b.act("claw",-.4)
+		b.tick(1.0/60,0,false)
+		check(near.hp<health and b.shots.size()==1,"turn to hit close foe "+b.NAMES[k])
+
+func projectile_direction():
+	var b=Battle.new()
+	b.team[0]=b.individual(1)
+	b.begin()
+	advance(b)
+	var bat=b.foes[1]
+	b.foes.assign([bat])
+	bat.x=b.hero.x+320
+	bat.timer=4
+	var health=bat.hp
+	b.act("claw",0)
+	var shot=b.shots[0]
+	check(shot.v==Vector2(1060,0),"ground attacks do not tilt toward flying enemies")
+	for i in 23:
+		b.tick(1.0/60,-1,false)
+	check(shot.v==Vector2(1060,0) and bat.hp==health,"changing direction does not steer a shot")
+	b.act("claw",0)
+	check(b.shots.back().v==Vector2(-1060,0),"stationary attack keeps last direction")
+	b.act("flare",0)
+	check(b.shots.back().v==Vector2(-915,0) and bat.hp==health,"no lightning damage on a missed cast")
+	b.cooldown.flare=0
+	b.primary().move=6
+	b.act("flare",.3)
+	for i in 3:
+		check(b.shots[-3+i].v.is_equal_approx(Vector2(915,0).rotated((i-1)*.29)),"fan follows movement")
+	b.shots.clear()
+	bat.state="warn"
+	bat.timer=0
+	b.update_foe(bat,1.0/60)
+	var enemy=b.shots[0]
+	var velocity=enemy.v
+	var origin=enemy.p
+	check(velocity.normalized().is_equal_approx(origin.direction_to(b.hero-Vector2(0,55))),"enemy aims once on release")
+	b.act("leap",0)
+	for i in 12:
+		b.tick(1.0/60,1,false)
+	check(enemy.v==velocity and enemy.p.distance_to(origin+velocity*.2)<.01,"enemy projectile keeps original course")
+
+	# A directional chain skill needs a real hit before its secondary effect.
+	b.begin()
+	advance(b)
+	b.primary().move=1
+	b.foes[0].x=b.hero.x+360
+	b.foes[1].x=b.hero.x+650
+	var secondary=b.foes[1]
+	health=secondary.hp
+	b.act("flare",1)
+	check(secondary.hp==health,"casting does not hit instantly")
+	for i in 18:
+		b.tick(1.0/60,0,false)
+	check(secondary.hp<health,"first projectile impact triggers chain")
 
 func systems():
 	var b=Battle.new()

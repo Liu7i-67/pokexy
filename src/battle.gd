@@ -15,6 +15,7 @@ var vy := 0.0
 var dash := 0.0
 var grace := 0.0
 var swing := 0.0
+var shot_face := 1.0
 var recoil := 0.0
 var step := 0
 var attack_window := 0.0
@@ -234,10 +235,10 @@ func special(u,ally=false):
 		grace=maxf(grace,2.8 if ally else 1.25)
 	if k=="slow":
 		slow=2.2
-	if k=="chain" or ally:
+	if ally:
+		var extra=(a[1]+a[2]*.1+a[4]*2)*.10+(a[0]*.18 if blessing==2 else 0)
+		var power=roundi(skill[2]*.9+a[3]+extra)
 		for f in foes:
-			var extra=(a[1]+a[2]*.1+a[4]*2)*.10+(a[0]*.18 if blessing==2 else 0)
-			var power=roundi(skill[2]*.9+a[3]+extra) if ally else roundi(a[3]*.78)
 			strike(f,power,true,skill[1])
 
 func effect(pos: Vector2, kind: String, duration: float, data = "", angle = 0.0, tag = ""):
@@ -267,13 +268,62 @@ func nearest():
 			distance = d
 	return best
 
+func player_emission(feet):
+	var u=primary()
+	var origin=emission(u.kind,feet,shot_face,166*u.scale)
+	# Even a giant caster needs a horizontal lane that intersects ground enemies.
+	origin.y=maxf(origin.y,feet.y-120)
+	return origin
+
+func fire_forward(axis,basic):
+	if axis!=0:
+		face=signf(axis)
+	shot_face=face
+	var u=primary()
+	var origin=player_emission(hero)
+	var dir=Vector2(face,0)
+	if basic:
+		shots.append({"p":origin,"v":dir*1060,"life":.78,"good":true,"element":ELEMENT[u.kind],
+			"basic":step,"power":attributes[3],"airborne":jumps>0,"face":face,"start_x":hero.x})
+	else:
+		var move=spell()
+		var chain_power=roundi(stats(u)[3]*.78) if move[3]=="chain" else 0
+		for angle in ([-.29,0.0,.29] if move[3]=="fan" else [0.0]):
+			shots.append({"p":origin,"v":dir.rotated(angle)*915,"start_x":hero.x,"face":face,
+				"good":true,"hits":[],"life":2.6,"element":move[1],"power":int(move[2]+attributes[3]*.81),
+				"chain_power":chain_power})
+		if not chain_power:
+			special(u)
+	cue.emit("fire")
+
+# Cover the space between the caster and muzzle once, without hitting behind them.
+func shot_distance(s,f):
+	if (f.x-s.start_x)*s.face<0:
+		return INF
+	var ahead=maxf(0,(f.x-s.p.x)*s.face)
+	return Vector2(ahead,f.y-72-s.p.y).length()
+
+func basic_hit(f,hit_step,attack,airborne,direction):
+	var pursuit=airborne and (f.lift>0 or f.flying)
+	var power=[0,1,5,18][hit_step]+attack
+	strike(f,roundi(power*1.35) if pursuit else power,hit_step==3 or pursuit)
+	if f.hp>0 and hit_step==3 and not airborne and not f.boss and not f.flying and f.lift<=0:
+		f.air_v=-710.0
+		f.lift=1.0
+		f.push=direction*175
+		f.state="rest"
+		f.timer=.25
+		effect(Vector2(f.x,f.y-10),"launch",.35,"",direction)
+	elif pursuit and f.lift>0:
+		f.air_v=minf(f.air_v,-175) if f.lift<150 else maxf(f.air_v,0)
+		f.push=direction*88
+
 func act(key: String, axis: float):
 	if ended:
 		return
 	ready = false
 	if (cooldown[key]>0 and not (key=="call" and energy==100)) or dash>0:
 		return
-	var target = nearest()
 	if key == "dash":
 		if axis != 0:
 			face = signf(axis)
@@ -289,45 +339,27 @@ func act(key: String, axis: float):
 		effect(hero,"jump",0.36)
 		cue.emit("jump")
 	elif key == "claw":
-		if target != null and (axis == 0 or absf(target.x-hero.x)<146):
-			face = 1 if target.x >= hero.x else -1
 		step = (step % 3 + 1) if attack_window>0 else 1
 		attack_window = 0.65
 		swing = 0.2
-		cue.emit("slash")
-		var reach = 210 if step == 3 else 158
-		for f in foes:
-			var gap = (f.x-hero.x)*face
-			if gap >= -50 and gap < reach + (64 if f.boss else 0) and absf(f.y-hero.y) < (205 if step == 3 or f.boss else 138):
-				var pursuit=jumps>0 and (f.lift>0 or f.flying)
-				var power=[0,1,5,18][step]+attributes[3]
-				strike(f,roundi(power*1.35) if pursuit else power,step==3 or pursuit)
-				if f.hp>0 and step==3 and jumps==0 and not f.boss and not f.flying and f.lift<=0:
-					f.air_v=-710.0
-					f.lift=1.0
-					f.push=face*175
-					f.state="rest"
-					f.timer=.25
-					effect(Vector2(f.x,f.y-10),"launch",.35,"",face)
-				elif pursuit and f.lift>0:
-					f.air_v=minf(f.air_v,-175) if f.lift<150 else maxf(f.air_v,0)
-					f.push=face*88
+		if primary().kind in RANGED_BASIC:
+			fire_forward(axis,true)
+		else:
+			var target=nearest()
+			if target!=null and (axis==0 or absf(target.x-hero.x)<146):
+				face=1 if target.x>=hero.x else -1
+			cue.emit("slash")
+			var reach = 210 if step == 3 else 158
+			for f in foes:
+				var gap = (f.x-hero.x)*face
+				if gap >= -50 and gap < reach + (64 if f.boss else 0) and absf(f.y-hero.y) < (205 if step == 3 or f.boss else 138):
+					basic_hit(f,step,attributes[3],jumps>0,face)
 	elif key == "flare":
 		if mp < cost():
 			effect(hero-Vector2(0,198),"label",0.65,"灵力不足")
 			return
 		mp -= cost()
-		var origin = hero - Vector2(0,80)
-		var dir := Vector2(face,0)
-		if target != null:
-			face = 1 if target.x >= hero.x else -1
-			dir = (Vector2(target.x,target.y-58)-origin).normalized()
-		var move=spell()
-		for angle in ([-.29,0.0,.29] if move[3]=="fan" else [0.0]):
-			shots.append({"p":origin,"muzzle":emission(primary().kind,hero,face,166*primary().scale),"v":dir.rotated(angle)*915,
-				"good":true,"hits":[],"life":2.6,"element":move[1],"power":int(move[2]+attributes[3]*.81)})
-		special(primary())
-		cue.emit("fire")
+		fire_forward(axis,false)
 	elif key == "call":
 		var burst=energy==100
 		if partner<0 and not burst:
@@ -649,9 +681,24 @@ func tick(dt: float, axis: float, attacking: bool):
 	for s in shots.duplicate():
 		s.p += dt*s.v
 		s.life -= dt
-		if s.good:
+		if s.has("basic"):
+			# Basic shots stop on the first living enemy, unlike piercing skills.
+			var victim=null
+			var closest=INF
 			for f in foes:
-				if not s.hits.has(f.seed) and s.p.distance_to(Vector2(f.x,f.y-72)) < (140 if f.boss else 96):
+				var distance=shot_distance(s,f)
+				if f.hp>0 and distance<(116 if f.boss else 74) and distance<closest:
+					victim=f
+					closest=distance
+			if victim!=null:
+				basic_hit(victim,s.basic,s.power,s.airborne,s.face)
+				s.life=0
+		elif s.good:
+			for f in foes:
+				if f.hp>0 and not s.hits.has(f.seed) and shot_distance(s,f) < (140 if f.boss else 96):
+					if s.chain_power>0 and s.hits.is_empty():
+						for other in foes:
+							strike(other,s.chain_power,true,s.element)
 					strike(f,s.power,true,s.element)
 					if relic(4):
 						slow=maxf(slow,1.0)
@@ -659,6 +706,8 @@ func tick(dt: float, axis: float, attacking: bool):
 		elif s.p.distance_to(hero-Vector2(0,73)) < 67:
 			hurt(11,s.element,s.power)
 			s.life = 0
+		if s.good:
+			s.start_x=s.p.x
 		if s.life<=0 or s.p.x < -60 or s.p.x > width+60:
 			shots.erase(s)
 	for f in foes.duplicate():

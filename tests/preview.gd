@@ -20,6 +20,12 @@ func run():
 	game.set_physics_process(false)
 	var b=game.b
 	await shot("world")
+	b.unlocked=3
+	game.chart.zoom_at(game.chart.screen_point(game.chart.PLACES.moon),1.6)
+	game.chart.center=Vector2(665,440)
+	await shot("world","world_zoom")
+	game.chart.reset()
+	b.unlocked=0
 	await shot("stage")
 	b.stage=5
 	await shot("stage","summit")
@@ -103,6 +109,17 @@ func run():
 	await shot("gear","fieldbag")
 	game.action("supply")
 	await shot("supply","fielditems")
+	game.bag_return=""
+	b.team[0]=b.individual(6)
+	b.team[0].scale=1
+	b.stage=0
+	game.enter()
+	b.spawn()
+	b.hero.x=game.W*.20
+	b.act("claw",0)
+	for i in 9:
+		b.tick(1.0/60,0,false)
+	await shot("play","ranged")
 	game.queue_free()
 	await process_frame
 	quit()

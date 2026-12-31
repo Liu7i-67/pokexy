@@ -1,9 +1,11 @@
 extends RefCounted
 ## Expedition state. A mark holds the exact individual seen during combat.
 const CHAPTERS = ["枫溪古道","暮云山门","月下灵台","听泉竹海","白霜镜湖","九霄雷殿"]
+const RECOMMENDED = [1,3,5,7,9,11]
 const SCENES = ["valley","gate","moon","spring","snow","summit"]
 const NAMES = ["青芽兽","夜翼蝠","玄岩王","焰灵","壶泉鲤","金钟龟","衔风鹤","霜月兔","花冠灵","震霄蝠"]
 const KINDS = ["bud","dusk","warden","ember","koi","bell","crane","frost","bloom","volt"]
+const RANGED_BASIC = [1,4,6,8,9]
 const ELEMENT = ["木","雷","土","火","水","金","风","冰","木","雷"]
 const COLORS = {"木":"88e186","雷":"d4abff","土":"ffc480","火":"ff8463","水":"56d2ff","金":"ffe66c","风":"71efd3","冰":"a3deff"}
 const STRONG = {"金":"木","木":"土","土":"水雷","水":"火","火":"金冰","雷":"水风","风":"木","冰":"风"}
@@ -67,7 +69,7 @@ var catalog := []
 var seen := []
 var leader := 0
 var assist := -1
-var stars := [0,0,0,0,0,0]
+var stars := []
 var essence := 0
 var claims := []
 var wins := 0
@@ -83,7 +85,12 @@ var collected:int:
 			bits |= 1<<k
 		return bits
 
+func basic_style(k):
+	return "远程普攻" if k in RANGED_BASIC else "近战普攻"
+
 func _init():
+	stars.resize(CHAPTERS.size())
+	stars.fill(0)
 	rng.randomize()
 	adopt(individual(3))
 	# A separate welcome gift keeps the first contract tutorial independent of wild rolls.
@@ -138,6 +145,8 @@ func restore(data:Dictionary):
 			unlocked=3
 			stars[2]=1
 
+	while stars.size()<CHAPTERS.size():
+		stars.append(0)
 	# Both the roster and unclaimed marks from earlier saves lack XP.
 	for u in team+marks:
 		u.xp=clampi(u.get("xp",0),0,xp_needed(u)-1) if u.lv<MAX_LEVEL else 0
@@ -406,7 +415,7 @@ func star_sum():
 	return stars.reduce(func(a,x):return a+x,0)
 
 func claim(index):
-	if claims.has(index) or star_sum()<[3,6,9,12,15,18][index]:
+	if claims.has(index) or index<0 or index>=CHAPTERS.size() or star_sum()<3*(index+1):
 		return
 	claims.append(index)
 	coins+=60*(index+1)
