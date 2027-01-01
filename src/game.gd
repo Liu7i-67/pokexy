@@ -1,5 +1,6 @@
 extends Control
 
+const AscentView=preload("res://src/ascent_view.gd")
 const SpellFX = preload("res://src/spell_fx.gd")
 const Battle = preload("res://src/battle.gd")
 const FONT = preload("res://art/ZCOOLKuaiLe-Regular.ttf")
@@ -21,6 +22,7 @@ const MOTION_CACHE_SIZE=8
 const EMBER_SCALE=.91
 const EMBER_HEIGHT=206.0
 var motion_cache := {}
+var ascent_scene=""
 var sounds := {}
 var channels := []
 var audio_id := 0
@@ -42,6 +44,7 @@ var result_delay := 0.0
 var bag_return := ""
 
 func _ready():
+	textures.cloud_ledge=preload("res://art/cloud_ledge.png")
 	textures.fusion=preload("res://art/fusion.svg")
 	for kind in b.KINDS:
 		if kind!="ember":
@@ -306,6 +309,9 @@ func xp_bar(u,at,w):
 	label(b.xp_text(u),at+Vector2(w*.5,12),19,PAPER,3)
 
 func battlefield(shake):
+	if b.ascent!=null:
+		AscentView.field(self,shake)
+		return
 	var cam=(b.hero.x/W-.5)*-80+(1.43-b.scroll_x/W)*140
 	var w=maxf(W+530,2100)
 	var tint=[Color.WHITE,Color("ffccaa"),Color("91b1ff"),Color("acffdf"),Color("bef0ff"),Color("ffadbf")][b.stage]
@@ -414,7 +420,7 @@ func _draw():
 	battlefield(shake)
 	for trap in b.traps:
 		var pos = Vector2(trap.x,b.FLOOR_Y)
-		var hot = Color("ff5333") if b.stage==1 else Color("bc88ff")
+		var hot = AscentView.COLORS[b.ascent.index] if b.ascent!=null else Color("ff5333") if b.stage==1 else Color("bc88ff")
 		box(Rect2(pos-Vector2(80,16),Vector2(160,24)),Color(hot,.75),PAPER,2)
 		var amount = clampf(1-trap.time,0,1)
 		if trap.time>0:
@@ -810,7 +816,8 @@ func draw_ember(pos,dir,frame,tint,pixel_scale,rings):
 
 func player(shake):
 	var pos = b.hero+shake
-	shadow(pos.x,b.primary().scale)
+	if not b.climbing():
+		shadow(pos.x,b.primary().scale)
 	halo(b.primary(),pos)
 	if b.frenzy>0:
 		for i in 12:
@@ -997,6 +1004,8 @@ func hud():
 	var center = W/2
 	pic("plaque",Vector2(center,57),Vector2(450,86))
 	var location="混沌虚空  ·  第 %d 波"%(b.wave+1) if b.in_void() else "通天塔  ·  第 %d 层"%(b.wave+1) if b.tower else "%d - %d   "%[b.stage+1,b.wave+1]+b.CHAPTERS[b.stage]
+	if b.ascent!=null:
+		location=b.ascent.place()+("  ·  秘境" if b.ascent.secret else "  ·  登峰" if b.climbing() else "  ·  峰顶")
 	if b.patrol() and b.phase==b.Phase.FIGHT:
 		location+="  ·  %d/2 波"%(b.pack+1)
 	label(location,Vector2(center,56),25 if b.patrol() else 29,PAPER,4)
@@ -1011,7 +1020,7 @@ func hud():
 		label(str(b.coins),Vector2(edge-310,68),28,GOLD,4)
 	pic("backpack",Vector2(edge-177,68),Vector2.ONE*103)
 	pic("pause",Vector2(edge-73,68),Vector2.ONE*94)
-	if b.phase==b.Phase.ROAD:
+	if b.phase==b.Phase.ROAD and not b.climbing():
 		pic("forward",Vector2(edge-126+sin(clock*5)*12,309),Vector2.ONE*111)
 	elif b.phase==b.Phase.LOOT:
 		box(Rect2(edge-262,191,228,94),Color("782324"),GOLD,3,21)
@@ -1045,6 +1054,8 @@ func hud():
 		knob.x += axis()*52
 	pic("joystick",knob,Vector2.ONE*115,Color(1,1,1,.9))
 	for key in controls:
+		if b.climbing() and (key=="call" or (key in ["claw","flare"] and b.ascent.standing!=b.ascent.route.seal)):
+			continue
 		var c = controls[key]
 		var pt = Vector2(c.x,c.y)
 		var rad = c.z*(0.91 if touch.values().has(key) else 1.0)
@@ -1068,7 +1079,9 @@ func hud():
 			disk(pt,rad*.81,Color("0d1831af"))
 			draw_arc(pt,rad*.76,-PI/2,-PI/2+TAU*(1-cd/b.REUSE[key]),56,GOLD,4,true)
 			label("%.1f"%cd,pt,30)
-	if b.phase==b.Phase.ROAD:
+	if b.climbing():
+		AscentView.guide(self)
+	elif b.phase==b.Phase.ROAD:
 		var start=0.235 if b.wave==0 else b.arena_start()/W-1.22+.36
 		var progress=clampf(((b.hero.x+b.scroll_x)/W-start)/(b.arena_start()/W+.36-start),0,1)
 		bar(Vector2(center-164,707),328,18,progress,Color("1d9877"),Color("6effd7"))

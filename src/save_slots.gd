@@ -66,6 +66,12 @@ func readable(data:Dictionary) -> bool:
 			return false
 	if data.get("stage",0) not in range(Journey.CHAPTERS.size()):
 		return false
+	var times=data.get("ascent_times",{})
+	if not times is Dictionary:
+		return false
+	for t in times.values():
+		if not (t is int or t is float) or not is_finite(t) or t<0:
+			return false
 	var elapsed=data.get("play_seconds",0.0)
 	if not (elapsed is int or elapsed is float) or not is_finite(elapsed) or elapsed<0:
 		return false

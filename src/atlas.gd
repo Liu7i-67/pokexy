@@ -17,6 +17,8 @@ const ENTRY=["dex","seal","gear","forge","index","lottery"]
 const SYMBOL=["book","seal","pouch","jar","armory","reward"]
 const FusionMenu=preload("res://src/fusion_menu.gd")
 var fusion_partner=-1
+var fusion_sort=0
+var fusion_candidates=[]
 var name_input:LineEdit
 var who=0
 var kind=3
@@ -62,6 +64,7 @@ var cx:float:
 	get: return W*.5
 
 func _ready():
+	textures.peaks=preload("res://art/peaks.png")
 	for scene in MAP_SCENES:
 		islands[scene]=load("res://art/island_"+scene+".png")
 	super._ready()
@@ -260,6 +263,7 @@ func draw_screen():
 	match mode:
 		"world": world()
 		"tower": tower_info()
+		"routes": AscentView.menu(self)
 		"void": VoidMenu.intro(self)
 		"stars","team_stars": VoidMenu.stars(self)
 		"choices": VoidMenu.choices(self)
@@ -417,6 +421,11 @@ func world():
 	label("出发",btn.get_center()+Vector2(34,-14),33,PAPER,4,Color("822f1b"))
 	label(b.CHAPTERS[b.stage],btn.get_center()+Vector2(34,21),22,PAPER,2,Color("822f1b"))
 	map_controls()
+	var climb=Rect2(right-161,463,170,100)
+	box(climb,LACQUER,GOLD,3,28)
+	pic("leap",climb.get_center()-Vector2(0,20),Vector2.ONE*68)
+	label("踏云寻秘",climb.get_center()+Vector2(0,26),25,GOLD,0)
+	buttons.routes=climb
 	buttons.main=btn
 	if b.team.size()==1 and b.marks.size()>0 and b.tokens[4]>0 and b.marks[0].kind==0:
 		var gift=Vector2(left+82,177)
@@ -1398,6 +1407,8 @@ func result():
 	var paused=mode in ["guide","pause"]
 	var u=b.primary()
 	var place="通天塔   ·   第 %d 层"%(b.wave+1) if b.tower else b.CHAPTERS[b.stage]+("   ·   试炼" if b.trial else "   ·   巡游")
+	if b.ascent!=null:
+		place=b.ascent.place()+"    ·    "+("秘境" if b.ascent.secret else "攀登")
 	if b.in_void():
 		place="混沌虚空   ·   第 %d 波"%(b.wave+1)
 	heading("歇一歇" if paused else ("通关" if won else "惜败"),place)
@@ -1438,7 +1449,13 @@ func result():
 		txt("%d 连击"%b.best,922,210,28,GOLD)
 		art("coin",1081,210,53)
 		txt("+%d"%b.gain,1171,210,28,GOLD)
-		txt("本次收获" if won else "已保留拾取的物品",912,278,24,AQUA)
+		if b.ascent!=null:
+			var extra="新纪录" if won and b.ascent.record else "挑战结束" if won else "再接再厉"
+			if won and b.ascent.falls==0:
+				extra+="  无失足 +20 灵币"
+			txt("%s    ·    点灯 %d / 3    ·    失足 %d 次"%[extra,b.ascent.lights.size(),b.ascent.falls],912,278,24,AQUA)
+		else:
+			txt("本次收获" if won else "已保留拾取的物品",912,278,24,AQUA)
 		var tags=b.haul.keys()
 		if tags.is_empty():
 			txt("本次未拾取物品",920,437,26,MUTED)
@@ -1467,7 +1484,7 @@ func result():
 	if paused:
 		menu_icon("main","resume",area(1004,648,210,101))
 	else:
-		use_button("main","下一关" if won and b.stage+1<b.CHAPTERS.size() else "整备队伍",946,659,346,77,true)
+		use_button("main","选择山峰" if b.ascent!=null else "下一关" if won and b.stage+1<b.CHAPTERS.size() else "整备队伍",946,659,346,77,true)
 
 
 func edit_nickname():
@@ -1506,6 +1523,8 @@ func go(screen):
 	batch=false
 	selected.clear()
 	mode=screen
+	if screen in ["fusion","base_pick"]:
+		fusion_candidates=FusionMenu.candidates(b,who,screen=="base_pick",fusion_sort)
 	page=0
 	clear_input()
 	buttons.clear()
@@ -1583,7 +1602,7 @@ func toggle_pause():
 		"moves":
 			go("team")
 			page=floori(who/5.0)
-		"team","gear","supply","forge","index","seal","dex","lottery","stage","tower","help":
+		"team","gear","supply","forge","index","seal","dex","lottery","stage","tower","routes","help":
 			go("world")
 		"win","loss":
 			go("world")
@@ -1607,7 +1626,7 @@ func action(key):
 	if key=="title" and mode=="help":
 		return_to_title()
 		return
-	if b.in_void() and not b.ended and key in ["world","retry","start","tower","team","void","stars"]:
+	if b.in_void() and not b.ended and key in ["world","retry","start","tower","team","void","stars","routes"]:
 		return
 	if key=="gear" and mode in ["play","pause","guide"]:
 		key="bag"
@@ -1735,7 +1754,9 @@ func action(key):
 				"stage": enter()
 				"tower": enter(false,true)
 				"win","loss":
-					if mode=="win" and b.stage+1<b.CHAPTERS.size():
+					if b.ascent!=null:
+						go("routes")
+					elif mode=="win" and b.stage+1<b.CHAPTERS.size():
 						b.stage+=1
 						go("stage")
 					else:
@@ -1766,6 +1787,7 @@ func action(key):
 				toggle_pause()
 		"fusion":
 			if mode in ["world","team"]:
+				fusion_sort=0
 				fusion_partner=-1
 				if mode=="world":
 					who=b.leader
@@ -1816,8 +1838,14 @@ func action(key):
 				page=floori(who/5.0)
 				tell("融灵石 +%d，装备已退回行囊"%gain if gain>0 else "无法放生")
 		"tower": go("tower")
+		"routes": go("routes")
 		"start": enter(false,mode=="tower")
-		"retry": enter(b.trial,b.tower)
+		"retry":
+			if b.ascent!=null:
+				b.start_ascent(b.ascent.index)
+				go("play")
+			else:
+				enter(b.trial,b.tower)
 		"hard":
 			if b.completed(b.stage):
 				go("boon")
@@ -1827,7 +1855,7 @@ func action(key):
 			rank=4
 			go("seal")
 		"world":
-			if mode=="win" and not b.trial and b.stage+1<b.CHAPTERS.size() and b.stage<b.unlocked:
+			if mode=="win" and b.ascent==null and not b.trial and b.stage+1<b.CHAPTERS.size() and b.stage<b.unlocked:
 				b.stage+=1
 				chart.reveal(b.SCENES[b.stage])
 			go("world")
@@ -1976,6 +2004,9 @@ func action(key):
 					if mode in ["stars","team_stars"] and b.upgrade_star(num):
 						sound("coin")
 						tell("全体灵兽   "+b.STAT[num]+" +%d"%b.STAR_STEP[num])
+				"climb":
+					if mode=="routes" and b.start_ascent(num):
+						go("play")
 				"isle":
 					if num>b.unlocked:
 						tell("先通关 "+b.CHAPTERS[num-1])
@@ -2013,6 +2044,10 @@ func action(key):
 							selected.erase(num)
 						else:
 							selected.append(num)
+				"ivsort":
+					if mode in ["fusion","base_pick"] and num<FusionMenu.SORTS.size():
+						fusion_sort=num
+						go(mode)
 				"base":
 					if mode=="base_pick" and num<b.team.size():
 						who=num

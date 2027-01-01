@@ -1,8 +1,14 @@
 # 灵兽行记 · 六岛寻灵
 
-Godot 4.7.1 横屏动作冒险，当前源码版本为 0.18.0。适合 Android 横屏触控，也支持电脑键鼠。角色、关卡插画和战斗音效均在项目内制作。原始需求保留在 [设计文档](docs/设计.md)，具体规则与平衡参数见 [六岛玩法手册](docs/六岛玩法.md)。
+Godot 4.7.1 横屏动作冒险，当前源码版本为 0.19.0。适合 Android 横屏触控，也支持电脑键鼠。角色、关卡插画和战斗音效均在项目内制作。原始需求保留在 [设计文档](docs/设计.md)，具体规则与平衡参数见 [六岛玩法手册](docs/六岛玩法.md)。
 
 [下载 Android 试玩版](https://github.com/Liu7i-67/pokexy/releases/latest)
+
+## v0.19.0 踏云寻秘与融灵对比
+
+- 山海图右侧点「踏云寻秘」，挑战丹霞云栈、流萤飞瀑和星落天阶。起跳后在最高处再跳一次，浮台会带着你移动。失足会回到本次最高落脚点。前三阶靠近星灯，每盏点亮获得 20 战意，集齐三盏获胜再得 1 枚融灵石。无失足获胜额外得 20 灵币。
+- 看见金色符印时，依次点按高亮的招式键可进入秘境。跳过机关继续登顶也能挑战峰顶首领。六处分别记录最快用时，重试从山脚开始。秘境首领有 15% 概率掉天令，印记自带隐藏天赋。详见[踏云寻秘](docs/六岛玩法.md#踏云寻秘)。
+- 融灵台直接列出编号、五项个体值、合计、形态、天赋和幸运。点属性名或排序按钮可跨页排序。选中后可核对双方体型、加成、圣光和每项继承值。确认框再次标明会消失的灵兽编号和锁定状态。
 
 ## v0.18.0 六岛新客与虚空词条
 
@@ -107,11 +113,12 @@ Godot 4.7.1 横屏动作冒险，当前源码版本为 0.18.0。适合 Android �
 
 - 试玩包使用 Android Release 模板和试玩版调试签名，最低 API 24，含 arm64-v8a、armeabi-v7a 和 x86_64。可通过 Godot 导入源码根目录的 `project.godot` 后按 F5 运行。
 - 1 号槽沿用 `user://journey.cfg`，其余槽位为 `user://journey_2.cfg` 至 `user://journey_6.cfg`。菜单操作、暂停、退至后台和结算时只保存当前槽位。混沌虚空会恢复战局。其他模式继续游戏时返回山海图，战斗中断后从本关起点重新挑战。地面上未拾取的物品不会存档。
-- 0.5 至 0.17 存档可直接沿用。缺少品阶的装备默认凡阶，原有虚空卡牌和待选奖励保留。首次读取会为旧装备和法宝一次性补齐随机属性，保留主属性和穿戴关系，首次读取时给缺少幸运值的灵兽补上固定幸运值。已解锁的关卡、试炼及已领取的奖励保留，旧星级记录不再使用。0.3 和 0.4 存档保留原等级和灵币，当前等级的经验与经验丹库存从零开始。旧版 0.2 存档首次读取时复制到 `journey.cfg.v02`。已有灵币、等级、伙伴和关卡解锁进度会迁移，旧版没有的个体数据在迁移时生成。
-- v0.18.0 已通过桌面回归、30 种战法和 60 种天赋触发测试、批量放生、印记转化、删档与虚空续战测试。Android 试玩包已校验签名，在 Pixel 6 模拟器（Android 14）验证从 0.17.0 覆盖安装、旧档队伍、加锁与批量勾选。尚未在实体手机上验证。
+- 0.5 至 0.18 存档可直接沿用。缺少品阶的装备默认凡阶，原有虚空卡牌和待选奖励保留。首次读取会为旧装备和法宝一次性补齐随机属性，保留主属性和穿戴关系，首次读取时给缺少幸运值的灵兽补上固定幸运值。已解锁的关卡、试炼及已领取的奖励保留，旧星级记录不再使用。0.3 和 0.4 存档保留原等级和灵币，当前等级的经验与经验丹库存从零开始。旧版 0.2 存档首次读取时复制到 `journey.cfg.v02`。已有灵币、等级、伙伴和关卡解锁进度会迁移，旧版没有的个体数据在迁移时生成。
+- v0.19.0 已通过桌面回归和界面测试，包括六条路线的跳跃、首领战、奖励与计时存档，同名灵兽排序和融灵确认。Android 试玩包已核对签名，在 Pixel 6 模拟器（Android 14，宿主机显卡）上验证从 0.18.0 覆盖安装后读取旧档，查看个体值和锁定状态、融灵排序、选峰和触屏起跳。尚未在实体手机上验证。
 
 ## 代码与素材
 
+- `src/ascent.gd` 处理云阶、符印、首领机关与奖励，`src/ascent_view.gd` 绘制选峰和战斗场景。运行 `python tools/ascent.py` 重绘六张背景、缩略图和浮台。
 - `src/world_map.gd` 管理山海图地点坐标、拖拽和缩放。地图按 `src/atlas.gd` 的 `MAP_SCENES` 加载 `art/island_<场景名>.png`，推荐等级取自 `RECOMMENDED`。运行 `python tools/archipelago.py` 重绘海面和独立岛屿。
 - `src/void_menu.gd` 绘制虚空入口、选牌、撤离、结算和星痕修炼。运行 `python tools/void_art.py` 重绘星门和战斗背景，需 Pillow 和 NumPy。
 - `src/journey.gd` 保存物种、属性、技能、契约、装备、奖励和迁移规则。
@@ -129,6 +136,7 @@ Godot 4.7.1 横屏动作冒险，当前源码版本为 0.18.0。适合 Android �
 New-Item -ItemType Directory -Force build
 godot --headless --import
 godot --headless --script tests/regression.gd
+godot --resolution 1440x810 --script tests/ascent.gd
 godot --resolution 1440x810 --script tests/roster.gd
 godot --resolution 1440x810 --script tests/styles.gd
 godot --resolution 1440x810 --script tests/journal.gd
@@ -146,7 +154,7 @@ godot --fixed-fps 30 --write-movie build/showcase.avi --quit-after 2760 --script
 godot --fixed-fps 30 --write-movie build/demo.avi --quit-after 3200 --script tests/demo.gd
 godot --headless --export-debug Android build/LingShou-debug.apk
 # 在本地配置 Android 发布签名后执行
-godot --headless --export-release Android build/LingShou-0.18.0.apk
+godot --headless --export-release Android build/LingShou-0.19.0.apk
 ```
 
 标题、行记、融灵、物种战法和混沌虚空测试使用独立临时目录，其他测试和录像使用内存档。演示展示丢弃确认、结契、首关推进与拾取、装备和进化，再跳到第六关首领战展示战中换装。导出 Android 需匹配的导出模板、JDK 和 Android SDK。本次使用 JDK 17 与 Android SDK 36，商店发行另需正式签名。

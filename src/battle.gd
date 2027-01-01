@@ -3,6 +3,8 @@ extends "res://src/journey.gd"
 signal cue(name: String)
 signal settled(won: bool)
 signal intermission
+const Ascent=preload("res://src/ascent.gd")
+var ascent=null
 const Styles=preload("res://src/spirit_styles.gd")
 var style=new_style()
 
@@ -114,6 +116,8 @@ var tower=false
 var kills=0
 var difficulty:int:
 	get:
+		if ascent!=null:
+			return ascent.index
 		if in_void():
 			return 2+mini(6,floori(wave/5.0))
 		return mini(5,floori((tower_level-1+wave)/5.0)) if tower else stage
@@ -215,9 +219,22 @@ func refresh_stats():
 	max_hp=attributes[0]
 	max_mp=attributes[1]
 
+func climbing():
+	return ascent!=null and phase==Phase.ROAD
+
+func start_ascent(index):
+	if index<0 or index>=Ascent.ROUTES.size() or (in_void() and not ended):
+		return false
+	trial=false
+	begin()
+	ascent=Ascent.new(index,level)
+	hero=ascent.point(self,0,0)
+	return true
+
 func begin(endless=false,chaos=false):
 	if chaos and level<VOID_LEVEL:
 		return false
+	ascent=null
 	rift={}
 	if chaos:
 		var counts=[]
@@ -505,7 +522,7 @@ func endless_wave():
 	return group
 
 func patrol():
-	return not (trial or tower or in_void())
+	return ascent==null and not (trial or tower or in_void())
 
 func spawn(part=0):
 	style.rammed.clear()
@@ -520,10 +537,14 @@ func spawn(part=0):
 		"春神": heal_player(.15*max_hp)
 		"金身": grace+=3
 	var types: Array = endless_wave() if tower or in_void() else WAVES[stage][wave]
+	if ascent!=null:
+		types=[ascent.route.keeper if ascent.secret else ascent.route.boss]
 	var extra=patrol() and pack==(0 if wave==2 else 1)
 	if extra:
 		types=REINFORCEMENTS[stage][wave]
 	var title=NAMES[types[0]] if wave==2 and not extra else "第%d阵"%(wave+1)
+	if ascent!=null:
+		title=ascent.place()+"  ·  "+title
 	if patrol():
 		title+="  ·  第 %d / 2 波"%(pack+1)
 	if tower:
@@ -539,7 +560,11 @@ func spawn(part=0):
 		var kind=types[j]
 		var u=individual(kind)
 		var boss=j==0 and not tower and not extra and ((wave+1)%5==0 if in_void() else wave==2)
-		if in_void():
+		if ascent!=null:
+			u.lv=mini(MAX_LEVEL,ascent.entry_level+ascent.index+int(ascent.secret))
+			if ascent.secret:
+				u.hidden=true
+		elif in_void():
 			u.lv=level
 		elif tower:
 			u.lv=mini(MAX_LEVEL,tower_level+wave)
@@ -559,7 +584,13 @@ func spawn(part=0):
 			scale_void_enemy(foe)
 		else:
 			foe.stats=stats(u,false)
-			foe.max=roundi(foe.stats[0]*(5.0 if boss else (.68 if flying else 1.04))*(1+.39*difficulty)*(1.48 if trial else 1.0))
+			if ascent!=null:
+				# Mid-level teams can open with a burst after lighting the three lamps.
+				var growth=minf(1.0,(ascent.entry_level-1)/14.0)
+				var endurance=(4.0+growth*5.5 if ascent.secret else 2.4+growth*2.2)
+				foe.max=roundi(foe.stats[0]*(endurance+ascent.index*(.6+growth)))
+			else:
+				foe.max=roundi(foe.stats[0]*(5.0 if boss else (.68 if flying else 1.04))*(1+.39*difficulty)*(1.48 if trial else 1.0))
 		foe.hp=foe.max
 		foes.append(foe)
 
@@ -710,6 +741,8 @@ func act(key: String, axis: float):
 		swap_roles()
 		return
 	ready = false
+	if climbing() and ascent.input(self,key):
+		return
 	if (cooldown[key]>0 and not (key=="call" and energy==100)) or dash>0:
 		return
 	if key == "dash":
@@ -1006,6 +1039,9 @@ func strike(f: Dictionary, amount: int, strong: bool, elem="",direct=true,key=""
 		if in_void():
 			return
 		award_xp(f.boss)
+		if ascent!=null:
+			ascent.reward(self,f.unit)
+			return
 		if tower:
 			return
 		var reward=(24 if f.boss else 6)+stage*2
@@ -1069,7 +1105,9 @@ func gather(dt):
 func clear_arena():
 	shots.clear()
 	traps.clear()
-	if in_void():
+	if ascent!=null:
+		ascent.complete(self)
+	elif in_void():
 		offer_rewards()
 	elif tower:
 		wave+=1
@@ -1273,7 +1311,7 @@ func update_foe(f: Dictionary, dt: float):
 	var dx = hero.x-f.x
 	var boss = f.boss
 	var flying = f.flying
-	if boss and (stage>0 or trial or in_void()) and not f.charged and f.hp*2<f.max:
+	if boss and ((stage>0 or trial or in_void()) if ascent==null else ascent.secret) and not f.charged and f.hp*2<f.max:
 		f.charged=true
 		cue.emit("roar")
 		effect(Vector2(width/2,180),"notice",1.0,NAMES[f.kind]+"   破阵")
@@ -1380,6 +1418,9 @@ func tick(dt: float, axis: float, attacking: bool):
 	for key in cooldown:
 		cooldown[key] = maxf(0,cooldown[key]-dt)
 	moving = axis != 0
+	if climbing():
+		ascent.tick(self,dt,axis)
+		return
 	var start_x=hero.x
 	if dash > 0:
 		hero.x += face*dt*1270
@@ -1399,7 +1440,7 @@ func tick(dt: float, axis: float, attacking: bool):
 			if phase==Phase.FIGHT:
 				effect(hero,"slam",.4)
 				Styles.blast(self,2,hero-Vector2(0,60),305,attributes[3]+attributes[4]*2)
-	if phase==Phase.FIGHT:
+	if phase==Phase.FIGHT or ascent!=null:
 		hero.x=clampf(hero.x,85,width-85)
 		if was_dashing:
 			Styles.on_dash(self,start_x,dash<=0)
@@ -1416,6 +1457,8 @@ func tick(dt: float, axis: float, attacking: bool):
 	if attacking:
 		act("claw",axis)
 	var hazards=in_void() or trial or (stage>0 and (stage%3==2 or wave==2))
+	if ascent!=null:
+		hazards=ascent.secret or not traps.is_empty()
 	if not tower and phase==Phase.FIGHT and hazards:
 		if in_void() and wave>=5:
 			trap_time-=dt
@@ -1426,7 +1469,10 @@ func tick(dt: float, axis: float, attacking: bool):
 					traps.append({"time":1.35,"x":hero.x+200*(1 if hero.x<width*.5 else -1)})
 		elif not in_void():
 			trap_time -= dt
-		if not in_void() and trap_time<=0:
+		if ascent!=null:
+			if ascent.secret and trap_time<=0:
+				ascent.hazard(self)
+		elif not in_void() and trap_time<=0:
 			trap_time = 4.3 if stage==1 else 3.4
 			traps.append({"time":1.0,"x":hero.x})
 			if stage>=2 and wave==2:
@@ -1434,7 +1480,10 @@ func tick(dt: float, axis: float, attacking: bool):
 		for trap in traps.duplicate():
 			trap.time -= dt
 			if trap.time<=0 and absf(trap.x-hero.x)<76:
-				hurt(16,"雷" if in_void() else ["木","火","雷","水","冰","雷"][stage])
+				var element="雷" if in_void() else ["木","火","雷","水","冰","雷"][stage]
+				if ascent!=null:
+					element=ELEMENT[foes[0].kind]
+				hurt(16,element)
 				if ended:
 					return
 			if trap.time< -0.21:

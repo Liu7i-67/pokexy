@@ -186,7 +186,8 @@ var plans=[0,0,0,0,0]
 var ore=0
 var fusion_stones=0
 var play_seconds := 0.0
-const SAVE_KEYS = ["play_seconds","fusion_stones","plans","ore","stardust","star_ranks","void_best","pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","coins","stage","unlocked","cleared","essence","wins"]
+var ascent_times={}
+const SAVE_KEYS = ["ascent_times","play_seconds","fusion_stones","plans","ore","stardust","star_ranks","void_best","pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","coins","stage","unlocked","cleared","essence","wins"]
 var rng = RandomNumberGenerator.new()
 var coins := 0
 var pills := 0
@@ -389,6 +390,7 @@ func export_data() -> Dictionary:
 func restore(data:Dictionary) -> bool:
 	var migrated=not data.has("team") or data.has("stars") or data.has("claims")
 	play_seconds=0.0
+	ascent_times={}
 	pills=0
 	plans=[0,0,0,0,0]
 	ore=0
