@@ -5,7 +5,8 @@ const OPTIONS=["continue","new_game","update","history"]
 const AUTHOR_URL="https://b23.tv/F81lkVx"
 # Beijing time. Use the APK build time for builds without a GitHub release.
 const HISTORY=[
-	["0.19.0","2027-01-01 13:40","踏云寻秘开放三座山峰与三处秘境，隐藏首领有机会掉天令。融灵可按个体值和形态挑选。"],
+	["0.20.0","2027-01-01 17:49","外海六岛开放，新增十种灵兽、战技与天赋。重绘山海景色与图鉴，移除攀登玩法。"],
+	["0.19.0","2027-01-01 13:40","融灵可按个体值和形态挑选。"],
 	["0.18.0","2027-01-01 13:03","六岛新增十种灵兽。支持加锁、批量放生、印记转化和删档。虚空新增八张卡与敌人词条。"],
 	["0.17.0","2027-01-01 10:08","新增 20 种灵兽战法、战力和装备评分。图纸仅在虚空掉落，每件装备最多三个词条。"],
 	["0.16.0","2027-01-01 02:26","新增战技升级、契约令合成、行记分页与存档时长。每只敌人最多掉一件。"],
@@ -156,8 +157,9 @@ func draw():
 
 func backdrop():
 	var dims=Vector2(2100,810)*maxf(g.W/2100.0,g.H/810.0)
-	g.pic("gate",g.pos(720,405),dims)
-	g.pic("garden",g.pos(720,405),dims)
+	g.pic("realm",g.pos(720,405),dims)
+	g.pic("terrace",g.pos(720,654),Vector2(dims.x,480),Color("ffcf9c"))
+	g.pic("radiance",g.pos(436,340),Vector2(950,740),Color("fff6bdab"))
 	for i in 16:
 		var t=g.clock*(.55+.03*i)
 		var x=fposmod(i*271-t*86+sin(t)*48,g.W+80)-40
@@ -169,6 +171,7 @@ func backdrop():
 		g.transform(g.pos(shadow.x,shadow.y),0,Vector2(1,.145))
 		g.disk(Vector2.ZERO,shadow.z,Color("38172d66"))
 	g.transform()
+	g.beast(39,665,161+11*sin(g.clock*1.9),198)
 	g.beast(3,398,369+3*sin(g.clock*2),451)
 	g.beast(0,644,494+2*sin(g.clock*2.6),219)
 	if screen!="home":
@@ -176,17 +179,18 @@ func backdrop():
 
 func draw_home():
 	var x=1043
+	g.box(g.area(800,76,486,584),Color("101b32be"),Color("ffd48491"),2,38)
 	g.label("灵兽行记",g.pos(x,158),101,Color("6e2028"),22,Color("351c30"))
 	g.label("灵兽行记",g.pos(x,151),101,Color("fff0ab"),11,Color("8e3122"))
 	g.pic("plaque",g.pos(x,257),Vector2(393,76))
-	g.txt("六 岛 寻 灵",x,256,30,g.GOLD)
+	g.txt("十 二 岛 远 航",x,256,30,g.GOLD)
 	for i in 3:
 		var y=373+i*112
 		var primary=i==(0 if has_save else 1)
 		var enabled=i!=0 or has_save
 		var rect=g.area(x-205,y-46,410,92)
 		var trim=g.GOLD if enabled else Color("ae9690")
-		var fill=Color("bb3821") if primary else Color("2e2039")
+		var fill=Color("bb3821") if primary else Color("17374c")
 		g.box(Rect2(rect.position+Vector2(0,6),rect.size),Color("381a2c"),Color.TRANSPARENT,0,25)
 		g.box(rect,fill if enabled else Color("393345"),trim,3,25)
 		g.box(rect.grow(-8),Color.TRANSPARENT,Color(trim,.55),1,18)

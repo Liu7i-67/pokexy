@@ -7,6 +7,12 @@ const PLACES={
 	"spring": Vector2(640,258),
 	"snow": Vector2(800,498),
 	"summit": Vector2(960,258),
+	"tide": Vector2(160,498),
+	"kiln": Vector2(320,258),
+	"peach": Vector2(480,498),
+	"dunes": Vector2(640,258),
+	"aurora": Vector2(800,498),
+	"astral": Vector2(960,258),
 	"void": Vector2(1280,258),
 	"tower": Vector2(1120,498),
 }

@@ -18,7 +18,7 @@ INK = '29384d'
 
 def sea():
     R.seed(3100)
-    defs = grad('ocean','fff4c3','70d6cd','2caeb5','20769a','11476b')
+    defs = grad('ocean','ffe8ae','46c8c2','148799','19507b','101e42')
     s = r(0,0,2200,960,'@ocean')
     for j in range(2):
         for i in range(16):
@@ -26,7 +26,10 @@ def sea():
                       ['86c6b3','539f9f'][j],['cae1b8','79b7a0'][j])
         for i in range(9):
             s += fog(i*331-110,u(107,185),u(.38,.92))
-    for i in range(720):
+    for i in range(32):
+        x,y=u(-150,2180),u(197,815)
+        s+=at(x,y,p('0 0Q95 -19 200 0T456 -4M41 7Q102 -4 169 5T344 16','-','b3ffff',1.3,.32),u(.45,1.52))
+    for i in range(1050):
         x,y = u(0,2200),u(184,930)
         s += e(x,y,u(4,42),u(.4,1.9),'caffef','-',0,u(.08,.42))
     for i in range(30):

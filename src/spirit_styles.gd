@@ -31,7 +31,17 @@ const STYLES=[
 	["钩虾","普攻追击飞行或浮空目标"],
 	["照夜","战技点灯，普攻收灯回复20法力"],
 	["雷鳍","第三击追加当前法力一半的雷伤"],
-	["踏石","普攻首击追加自身防御等量土伤"]
+	["踏石","普攻首击追加自身防御等量土伤"],
+	["蚌合","护盾或无敌时普攻追加水伤"],
+	["引潮","战技中弹将小怪推向同一侧"],
+	["迸火","第三击引爆近处敌人，空中范围更大"],
+	["引灯","空中普攻命中回复8法力"],
+	["春枝","战技命中扩散藤蔓，定身周围小怪"],
+	["归巢","第三击缩短召唤冷却2秒"],
+	["蝎刺","普攻第二击刺穿残血目标"],
+	["驰风","闪避结束提速普攻2秒"],
+	["碎冰","战技命中减速目标震出冰环"],
+	["聚星","每四次普攻命中，落雷并回蓝"]
 ]
 
 static func hint(k):
@@ -193,9 +203,48 @@ static func on_basic(b,k,f,step,attack,airborne,direction,source,travel=0.0):
 				flash(b,k,at)
 				b.strike(f,b.attributes[4],false,"土",false)
 
+		30:
+			if b.grace>0 and f.hp>0:
+				flash(b,k,at)
+				b.strike(f,roundi(attack*.55),false,"水",false)
+		32:
+			if step==3:
+				blast(b,k,at,255 if airborne else 155,roundi(attack*.75))
+		33:
+			if airborne:
+				flash(b,k,at)
+				b.mp=minf(b.max_mp,b.mp+8)
+		35:
+			if step==3:
+				flash(b,k,at)
+				b.cooldown.call=maxf(0,b.cooldown.call-2)
+		36:
+			if step==2 and f.hp>0 and f.hp*2<f.max:
+				flash(b,k,at)
+				b.strike(f,attack+roundi(f.stats[4]*.33),true,"金",false)
+		39:
+			var charges=b.style.charges
+			charges[source]=(charges.get(source,0)+1)%4
+			if charges[source]==0:
+				b.mp=minf(b.max_mp,b.mp+16)
+				b.effect(at,"arc",.4,Vector2(0,-360))
+				blast(b,k,at,160,attack)
+
 static func on_spell(b,s,f):
 	var at=b.foe_center(f)
 	match s.get("kind",-1):
+		31:
+			if s.center and f.hp>0 and not f.boss and not b.armored(f):
+				flash(b,31,at)
+				f.push=s.face*820
+		34:
+			flash(b,34,at)
+			for other in b.foes:
+				if at.distance_to(b.foe_center(other))<200:
+					bind(b,other,"木",1.15)
+		38:
+			if b.slow>0 and s.hits.size()==1:
+				blast(b,38,at,205,roundi(s.power*.6))
 		3:
 			if f.get("wick",0)>0:
 				var stacks=f.wick
@@ -214,7 +263,10 @@ static func on_spell(b,s,f):
 
 static func on_dash(b,from_x,finished):
 	var k=b.primary().kind
-	if k==7 and finished:
+	if k==37 and finished:
+		flash(b,37,b.hero)
+		b.style.tempo=maxf(2.0,b.style.tempo)
+	elif k==7 and finished:
 		blast(b,k,b.hero-Vector2(0,70),205,b.attributes[3],true)
 	elif k==11:
 		for f in b.foes:

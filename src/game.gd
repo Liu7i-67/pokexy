@@ -1,6 +1,5 @@
 extends Control
 
-const AscentView=preload("res://src/ascent_view.gd")
 const SpellFX = preload("res://src/spell_fx.gd")
 const Battle = preload("res://src/battle.gd")
 const FONT = preload("res://art/ZCOOLKuaiLe-Regular.ttf")
@@ -17,12 +16,11 @@ var suspended := false
 var b = Battle.new()
 var textures := {}
 # At most four foes, a leader and an assist share a fight. Keep room for
-# transitions without retaining all nineteen full animation sheets.
+# transitions without retaining all thirty-nine full animation sheets.
 const MOTION_CACHE_SIZE=8
 const EMBER_SCALE=.91
 const EMBER_HEIGHT=206.0
 var motion_cache := {}
-var ascent_scene=""
 var sounds := {}
 var channels := []
 var audio_id := 0
@@ -44,13 +42,12 @@ var result_delay := 0.0
 var bag_return := ""
 
 func _ready():
-	textures.cloud_ledge=preload("res://art/cloud_ledge.png")
 	textures.fusion=preload("res://art/fusion.svg")
 	for kind in b.KINDS:
 		if kind!="ember":
 			for suffix in ["","_face"]:
 				textures[kind+suffix]=load("res://art/"+kind+suffix+".png")
-	for key in ["plaque","status","terrace","eaves","silk","aureole","sea","realm","spring","snow","summit","tower","void","valley","gate","moon","garden","ember","portrait","poses","tails","leaf"]:
+	for key in ["plaque","status","terrace","silk","aureole","sea","realm","tower","void","ember","portrait","poses","tails","leaf","inlay","radiance"]+b.SCENES:
 		textures[key]=load("res://art/"+key+".png")
 	for i in Glyphs.NAMES.size():
 		var tile=AtlasTexture.new()
@@ -309,12 +306,10 @@ func xp_bar(u,at,w):
 	label(b.xp_text(u),at+Vector2(w*.5,12),19,PAPER,3)
 
 func battlefield(shake):
-	if b.ascent!=null:
-		AscentView.field(self,shake)
-		return
 	var cam=(b.hero.x/W-.5)*-80+(1.43-b.scroll_x/W)*140
 	var w=maxf(W+530,2100)
-	var tint=[Color.WHITE,Color("ffccaa"),Color("91b1ff"),Color("acffdf"),Color("bef0ff"),Color("ffadbf")][b.stage]
+	var tint=[Color.WHITE,Color("ffccaa"),Color("91b1ff"),Color("acffdf"),Color("bef0ff"),Color("ffadbf"),
+		Color("91faff"),Color("ff9764"),Color("ffccdb"),Color("ffda8c"),Color("95dcff"),Color("baacff")][b.stage]
 	if b.tower or b.in_void():
 		tint=Color("c6c7ff")
 		cam=(b.hero.x/W-.5)*-80
@@ -328,14 +323,9 @@ func battlefield(shake):
 			var a=i*TAU/12+clock*.16
 			draw_arc(center,181,a,a+.30,16,Color("93edff88"),2,true)
 			disk(center+Vector2.RIGHT.rotated(a)*181,3,GOLD)
-	elif not b.tower and b.stage==0:
-		pic("garden",Vector2(W/2+cam*.33,359)+shake,Vector2(w,810))
-	else:
-		for side in [-1,1]:
-			var x=0 if side==1 else W
-			transform(Vector2(x+cam*.26,0)+shake,0,Vector2(side,1))
-			pic("eaves",Vector2(175,230),Vector2(350,460),tint)
-		transform()
+	for i in 4:
+		var at=Vector2(W*(.16+i*.23)+cam*.43+45*sin(clock*.3+i),284+58*cos(clock*.6+i))
+		pic("radiance",at,Vector2(401,365),Color(tint,.19))
 	var tile_x=-fposmod(b.scroll_x+(2100-W)*.5,2100.0)
 	while tile_x<W+12:
 		pic("terrace",Vector2(tile_x+1050,573)+shake,Vector2(2101,480),tint)
@@ -345,13 +335,19 @@ func battlefield(shake):
 		var y=fposmod(156*i+clock*(35+i),610)-80
 		transform(Vector2(x,y),i+clock*1.9)
 		match -2 if b.in_void() else (-1 if b.tower else b.stage):
-			-2:
+			-2,11:
 				disk(Vector2.ZERO,8,Color("80aeff47"))
 				draw_line(Vector2(-5,0),Vector2(5,0),PAPER,2)
 				draw_line(Vector2(0,-8),Vector2(0,8),Color("b3ffff"),2)
 			0,1: pic("leaf",Vector2.ZERO,Vector2(11+i%5*4,9+i%5*3),Color(1,1,1,.87))
+			6:
+				disk(Vector2.ZERO,3+i%6,Color("a3f6ff2b"),Color("dcfffca8"),1)
+			8:
+				transform(Vector2(x,y),i+clock*1.9,Vector2(1,.53))
+				disk(Vector2.ZERO,5+i%5,Color("ffd2de"))
+			9: draw_line(Vector2(-12,0),Vector2(12,0),Color("ffd387ab"),2)
 			3: draw_colored_polygon(PackedVector2Array([Vector2(-13,0),Vector2(1,-4),Vector2(12,0),Vector2(1,2)]),Color("9dce56"))
-			4: disk(Vector2.ZERO,2+i%4,Color("ffffffd8"))
+			4,10: disk(Vector2.ZERO,2+i%4,Color("ffffffd8"))
 			_:
 				disk(Vector2.ZERO,7,Color("ffe28138"))
 				disk(Vector2.ZERO,2+i%2,Color("fff5aa"))
@@ -420,16 +416,23 @@ func _draw():
 	battlefield(shake)
 	for trap in b.traps:
 		var pos = Vector2(trap.x,b.FLOOR_Y)
-		var hot = AscentView.COLORS[b.ascent.index] if b.ascent!=null else Color("ff5333") if b.stage==1 else Color("bc88ff")
-		box(Rect2(pos-Vector2(80,16),Vector2(160,24)),Color(hot,.75),PAPER,2)
+		var hot = Color(b.COLORS[b.weather()])
+		pic("radiance",pos,Vector2(265,126),Color(hot,.85))
+		box(Rect2(pos-Vector2(80,16),Vector2(160,24)),Color("481632"),Color("ff8166"),2)
+		for j in [-1,1]:
+			var tip=pos+Vector2(j*54,-4)
+			draw_polyline(PackedVector2Array([tip+Vector2(9*j,-6),tip,tip+Vector2(9*j,6)]),PAPER,3,true)
 		var amount = clampf(1-trap.time,0,1)
 		if trap.time>0:
+			disk(pos-Vector2(0,35),21,Color("411832"))
+			label("!",pos-Vector2(0,35),22,PAPER,0)
 			draw_arc(pos-Vector2(0,35),19,-PI/2,-PI/2+TAU*amount,40,GOLD,6,true)
 			draw_line(pos-Vector2(0,56),pos-Vector2(0,455),Color(hot,.48),4)
 		else:
 			var start = pos-Vector2(0,595)
 			draw_line(start,pos,Color(hot,.6),152)
 			draw_line(start,pos,hot,103)
+			pic("radiance",pos-Vector2(0,179),Vector2(250,690),Color(hot,.9))
 			draw_line(start,pos,PAPER,54)
 	for f in b.foes:
 		if f.state=="warn":
@@ -520,23 +523,25 @@ func signature_fx(k,anchor,t):
 	var center=anchor+Vector2(0,-124)
 	var tip=b.emission(k,anchor,1,252)
 	var muzzle=anchor+Vector2(163,-88) if k==3 else tip
+	if k>=30:
+		SpellFX.signature(self,k,muzzle,1,t)
 	if t<.8:
 		SpellFX.projectile(self,muzzle+Vector2(71*t,0),b.ELEMENT[k],0,t,.60)
 	else:
 		SpellFX.impact(self,muzzle+Vector2(58,0),b.ELEMENT[k],(t-.8)*5,true)
-	if k in [0,8]:
+	if k in [0,8,34]:
 		for i in range(9 if k==8 else 6):
 			var a=TAU*i/(9 if k==8 else 6)+t*1.9
 			var at=center+Vector2(cos(a)*145,sin(a)*99)*(.87+.42*t)
 			transform(at,a+t*3,Vector2(.58,1.15))
 			disk(Vector2.ZERO,12,Color("ff7995",1-t) if k==8 else col,bright,2)
 		transform()
-	elif k==18:
+	elif k in [18,39]:
 		for i in 3:
 			var bolt=PackedVector2Array([tip,tip+Vector2(28,-33).rotated(i-1)*t,tip+Vector2(38,-9).rotated(i-1)*t,tip+Vector2(91,-42).rotated(i-1)*t])
 			draw_polyline(bolt,col,12,true)
 			draw_polyline(bolt,bright,4,true)
-	elif k in [10,13]:
+	elif k in [10,13,32,36]:
 		for i in range(-2,3):
 			var at=tip+Vector2(83*t,0).rotated(i*.51)
 			draw_line(tip,at,col,9,true)
@@ -552,20 +557,20 @@ func signature_fx(k,anchor,t):
 			transform(anchor,0,Vector2(1,.15))
 			draw_arc(Vector2.ZERO,72+t*128+i*19,0,TAU,64,Color(GOLD,1-t),8,true)
 		transform()
-	elif k in [5,11,19]:
+	elif k in [5,11,19,30]:
 		for i in 3:
 			draw_arc(center+Vector2(-41,-16),101+i*19+t*51,-3.5,-2.1,40,bright,5,true)
 			draw_arc(tip-Vector2(53,5),61+i*12+t*49,-1.0,.84,40,Color(GOLD,1-t),5,true)
-	elif k in [4,14,15]:
+	elif k in [4,14,15,31]:
 		for i in 7:
 			var a=fmod(t+i*.126,1.0)
 			disk(tip+Vector2(78*a,130*a*a-144*a),10-a*8,col,bright,2)
-	elif k in [6,12,17]:
+	elif k in [6,12,17,33,35,37]:
 		for i in 3:
 			var at=tip+Vector2(19+t*48,(i-1)*t*65)
 			draw_arc(at-Vector2(60,0),60,-.86,.88,45,col,10,true)
 			draw_arc(at-Vector2(60,0),60,-.86,.88,45,bright,3,true)
-	elif k in [7,16]:
+	elif k in [7,16,38]:
 		for i in 5:
 			var at=tip+Vector2(74+17*(i%2),0).rotated((i-2)*.63)*t
 			transform(at,(i-2)*.63)
@@ -816,8 +821,7 @@ func draw_ember(pos,dir,frame,tint,pixel_scale,rings):
 
 func player(shake):
 	var pos = b.hero+shake
-	if not b.climbing():
-		shadow(pos.x,b.primary().scale)
+	shadow(pos.x,b.primary().scale)
 	halo(b.primary(),pos)
 	if b.frenzy>0:
 		for i in 12:
@@ -846,6 +850,18 @@ func player(shake):
 
 # Wind-up, bend and follow-through relative to a normal-size player's feet.
 const TRAILS={
+	"otter":[[Vector2(52,-122),Vector2(124,-73),Vector2(92,-34)],
+		[Vector2(79,-48),Vector2(134,-92),Vector2(95,-124)],
+		[Vector2(54,-133),Vector2(141,-84),Vector2(108,-27)]],
+	"ram":[[Vector2(56,-154),Vector2(129,-118),Vector2(82,-38)],
+		[Vector2(71,-43),Vector2(135,-97),Vector2(65,-147)],
+		[Vector2(48,-64),Vector2(146,-133),Vector2(62,-178)]],
+	"scorpion":[[Vector2(78,-97),Vector2(151,-67),Vector2(101,-16)],
+		[Vector2(56,-28),Vector2(157,-62),Vector2(96,-119)],
+		[Vector2(44,-175),Vector2(157,-135),Vector2(112,-33)]],
+	"horse":[[Vector2(87,-175),Vector2(144,-122),Vector2(100,-58)],
+		[Vector2(72,-41),Vector2(148,-123),Vector2(96,-179)],
+		[Vector2(54,-109),Vector2(155,-163),Vector2(97,-202)]],
 	"tapir":[[Vector2(54,-39),Vector2(128,-83),Vector2(106,-114)],
 		[Vector2(80,-129),Vector2(139,-86),Vector2(97,-20)],
 		[Vector2(52,-24),Vector2(150,-103),Vector2(92,-157)]],
@@ -916,7 +932,10 @@ func draw_effect(fx):
 	var pos = fx.p
 	var fade = minf(1,fx.ttl*5)
 	match fx.kind:
-		"cast": SpellFX.seal(self,pos,fx.data,t)
+		"cast":
+			SpellFX.seal(self,pos,fx.data,t)
+			if fx.get("tag","")!="":
+				SpellFX.signature(self,int(fx.tag),pos,fx.angle,t)
 		"arc": SpellFX.arc_bolt(self,pos,pos+fx.data,t)
 		"impact": SpellFX.impact(self,pos,fx.data,t)
 		"style":
@@ -1002,13 +1021,11 @@ func hud():
 	label("%d / %d"%[int(b.mp),b.max_mp],Vector2(left+169,100),18,Color.WHITE,3)
 	pic(portrait(b.primary().kind),Vector2(left,82),Vector2(118,118))
 	var center = W/2
-	pic("plaque",Vector2(center,57),Vector2(450,86))
+	pic("plaque",Vector2(center,57),Vector2(504,90))
 	var location="混沌虚空  ·  第 %d 波"%(b.wave+1) if b.in_void() else "通天塔  ·  第 %d 层"%(b.wave+1) if b.tower else "%d - %d   "%[b.stage+1,b.wave+1]+b.CHAPTERS[b.stage]
-	if b.ascent!=null:
-		location=b.ascent.place()+("  ·  秘境" if b.ascent.secret else "  ·  登峰" if b.climbing() else "  ·  峰顶")
 	if b.patrol() and b.phase==b.Phase.FIGHT:
 		location+="  ·  %d/2 波"%(b.pack+1)
-	label(location,Vector2(center,56),25 if b.patrol() else 29,PAPER,4)
+	label(location,Vector2(center,56),23 if b.patrol() else 27,PAPER,4)
 	box(Rect2(edge-415,39,172,58),Color("27182ee8"),Color("f3bf78"),3,29)
 	if b.in_void():
 		pic("star",Vector2(edge-381,68),Vector2.ONE*47)
@@ -1020,7 +1037,7 @@ func hud():
 		label(str(b.coins),Vector2(edge-310,68),28,GOLD,4)
 	pic("backpack",Vector2(edge-177,68),Vector2.ONE*103)
 	pic("pause",Vector2(edge-73,68),Vector2.ONE*94)
-	if b.phase==b.Phase.ROAD and not b.climbing():
+	if b.phase==b.Phase.ROAD:
 		pic("forward",Vector2(edge-126+sin(clock*5)*12,309),Vector2.ONE*111)
 	elif b.phase==b.Phase.LOOT:
 		box(Rect2(edge-262,191,228,94),Color("782324"),GOLD,3,21)
@@ -1054,8 +1071,6 @@ func hud():
 		knob.x += axis()*52
 	pic("joystick",knob,Vector2.ONE*115,Color(1,1,1,.9))
 	for key in controls:
-		if b.climbing() and (key=="call" or (key in ["claw","flare"] and b.ascent.standing!=b.ascent.route.seal)):
-			continue
 		var c = controls[key]
 		var pt = Vector2(c.x,c.y)
 		var rad = c.z*(0.91 if touch.values().has(key) else 1.0)
@@ -1079,9 +1094,7 @@ func hud():
 			disk(pt,rad*.81,Color("0d1831af"))
 			draw_arc(pt,rad*.76,-PI/2,-PI/2+TAU*(1-cd/b.REUSE[key]),56,GOLD,4,true)
 			label("%.1f"%cd,pt,30)
-	if b.climbing():
-		AscentView.guide(self)
-	elif b.phase==b.Phase.ROAD:
+	if b.phase==b.Phase.ROAD:
 		var start=0.235 if b.wave==0 else b.arena_start()/W-1.22+.36
 		var progress=clampf(((b.hero.x+b.scroll_x)/W-start)/(b.arena_start()/W+.36-start),0,1)
 		bar(Vector2(center-164,707),328,18,progress,Color("1d9877"),Color("6effd7"))
@@ -1111,12 +1124,12 @@ func menu_button(key,txt,area:Rect2,active=true,bright=false,px=27):
 	if glyph!="":
 		menu_icon(key,glyph,area,active)
 		return
-	var bg = Color("b93b28") if bright else Color("323049")
+	var bg = Color("bf452c") if bright else Color("21455a")
 	if not active:
 		bg = Color("263545")
-	box(area,bg,Color("eeb362") if active else Color("506171"),3,15)
+	box(area,bg,(GOLD if bright else Color("779aa4")) if active else Color("465667"),2,14)
 	if active:
-		box(area.grow(-7),Color.TRANSPARENT,Color("ee984a") if bright else Color("926948"),1,10)
+		draw_line(area.position+Vector2(14,4),area.position+Vector2(area.size.x-14,4),Color("ffffff38"),2,true)
 	label(txt,area.get_center(),px,PAPER if active else Color("95a7b5"),3 if active else 0)
 	if active:
 		buttons[key]=area

@@ -49,8 +49,8 @@ static func projectile(g,at,el,angle,time,size=1.0):
 	var core=Color(CORE[el])
 	var phase=time*12
 	g.transform(at,angle,Vector2.ONE*size)
-	for r in [63,47,35]:
-		g.disk(Vector2.ZERO,r,Color(core,.16))
+	g.pic("radiance",Vector2.ZERO,Vector2(199,163),Color(core,.91))
+	g.pic("radiance",Vector2(-69,0),Vector2(204,91),Color(c,.53))
 	for sign_y in [-1,1]:
 		var path=PackedVector2Array()
 		for j in 13:
@@ -123,6 +123,7 @@ static func impact(g,at,el,t,preview=false):
 	var c=Color(g.b.COLORS[el],1-t)
 	var core=Color(CORE[el],1-t)
 	var white=Color(LIGHT,1-t)
+	g.pic("radiance",at,Vector2.ONE*(182+151*t),Color(c,.78*(1-t)))
 	var expansion=1-pow(1-t,4)
 	var r=26+expansion*70
 	match el:
@@ -165,3 +166,57 @@ static func status(g,f,at):
 	if f.get("sword_delay",0)>0:
 		var t=1-f.sword_delay/.34
 		blade(g,at+Vector2(0,-165*(1-t*t)),PI*.5,1.2)
+
+# The same brief gesture appears at the caster's socket and in the bestiary.
+static func signature(g,k,at,face,t):
+	var tint=Color(g.b.COLORS[g.b.ELEMENT[k]],1-t)
+	var ivory=Color(LIGHT,1-t)
+	var r=18+54*(1-pow(1-t,3))
+	g.transform(at,0,Vector2(face,1))
+	match k:
+		30:
+			g.disk(Vector2.ZERO,r,Color(tint,.17*(1-t)),ivory,3)
+			g.draw_arc(Vector2.ZERO,r*.88,-2.7,-1.9,24,ivory,5,true)
+		31:
+			for i in 3:
+				var center=Vector2(14-i*15,24-i*13)
+				g.draw_arc(center,r-i*5,-PI,-.12,40,tint,9,true)
+				g.draw_arc(center,r-i*5,-PI,-.12,40,ivory,2,true)
+		32:
+			for i in 7:
+				var d=Vector2.RIGHT.rotated((i-3)*.29)
+				facet(g,d*r*.49,d*r*(.6+.41*sin(2.4*i)),8,tint,ivory)
+		33:
+			for i in range(-1,2):
+				var pt=Vector2(39+i*44,-r+abs(i)*33)
+				g.box(Rect2(pt-Vector2(12,16),Vector2(24,32)),tint,ivory,2,8)
+				g.draw_line(pt+Vector2(0,16),pt+Vector2(0,26),ivory,3)
+		34:
+			for i in 5:
+				g.transform(at,TAU*i/5+t,Vector2(1,.58))
+				g.disk(Vector2(r*.66,0),r*.38,Color("ff86a4",1-t),ivory,2)
+		35:
+			var points=PackedVector2Array()
+			for i in 7:
+				points.append(Vector2.RIGHT.rotated(i*TAU/6+t)*r)
+			g.draw_polyline(points,tint,7,true)
+			g.draw_polyline(points,ivory,2,true)
+		36:
+			g.draw_arc(Vector2.ZERO,r,-1.75+t,2.4+t,41,tint,13,true)
+			facet(g,Vector2.RIGHT.rotated(2.4+t)*r,Vector2(21,-38),10,tint,ivory)
+		37:
+			for j in [-1,1]:
+				for i in 3:
+					facet(g,Vector2(r*.66,0),Vector2(-r*(1.6-i*.31),j*(i+1)*r*.32),7,tint,ivory)
+		38:
+			for i in 6:
+				var d=Vector2.RIGHT.rotated(i*PI/3)
+				facet(g,d*r*.4,d*r*.87,8,tint,ivory)
+		39:
+			var line=PackedVector2Array()
+			for i in 6:
+				var d=Vector2.RIGHT.rotated(i*TAU*.4+t)
+				line.append(d*r)
+				g.disk(d*r,5,ivory)
+			g.draw_polyline(line,tint,3,true)
+	g.transform()

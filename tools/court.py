@@ -89,6 +89,12 @@ def terrace():
         j=p('0 3L-41 35L-88 15L-44 22L0 -35L44 22L88 15L41 35Z','@gold',ink,3)
         j+=mirror(scroll(40,20,.67),0)+jewel(0,0,1.38)
         s+=at(x,242,j)
+    # Quiet dark foreground to separate the controls from the paving.
+    s+=r(0,268,2100,212,'@wall')
+    for i in range(35):
+        x=i*60
+        for y in (324,346,368,390,412,434,456,478):
+            s+=at(x+(30 if y%44==16 else 0),y,p('-30 0Q0 -34 30 0M-21 0Q0 -23 21 0M-12 0Q0 -12 12 0','-','61babb',1.5,.12))
     render('terrace',2100,480,s,defs)
 
 if __name__=='__main__':

@@ -1,20 +1,28 @@
 extends RefCounted
 ## Expedition state. A mark holds the exact individual seen during combat.
-const CHAPTERS = ["枫溪古道","暮云山门","月下灵台","听泉竹海","白霜镜湖","九霄雷殿"]
-const RECOMMENDED = [Vector2i(1,5),Vector2i(6,10),Vector2i(11,15),Vector2i(16,20),Vector2i(21,25),Vector2i(26,30)]
-const SCENES = ["valley","gate","moon","spring","snow","summit"]
+const CHAPTERS = ["枫溪古道","暮云山门","月下灵台","听泉竹海","白霜镜湖","九霄雷殿",
+	"珠潮湾","赤窑灯市","春桃花坞","鸣沙古城","极光冰川","天河龙阙"]
+const RECOMMENDED = [Vector2i(1,5),Vector2i(6,10),Vector2i(11,15),Vector2i(16,20),Vector2i(21,25),Vector2i(26,30),
+	Vector2i(31,35),Vector2i(36,40),Vector2i(41,45),Vector2i(46,50),Vector2i(51,55),Vector2i(56,60)]
+const SCENES = ["valley","gate","moon","spring","snow","summit",
+	"tide","kiln","peach","dunes","aurora","astral"]
 const NAMES = ["青芽兽","夜翼蝠","玄岩王","焰灵","壶泉鲤","金钟龟","衔风鹤","霜月兔","花冠灵","震霄蝠",
 	"炉背猬","瓦角犀","纸鸢鳐","金剪螳","莲盏蛙","竹笙鹿","冰帆豹","扇焰雀","雷鼓蟹","漏沙蛇",
-	"枫伞鼯","炊烟貘","铜钱獾","云梭燕","砚池螺","香菇熊","冰锥鼬","雪灯蛾","引雷鳗","镇山象"]
+	"枫伞鼯","炊烟貘","铜钱獾","云梭燕","砚池螺","香菇熊","冰锥鼬","雪灯蛾","引雷鳗","镇山象",
+	"抱珠獭","帆背鲸","灶火蜥","绯灯鸮","桃角羊","蜜金蜂","琥珀蝎","流风驹","冰簪海豹","星角龙"]
 const KINDS = ["bud","dusk","warden","ember","koi","bell","crane","frost","bloom","volt",
 	"emberhog","tilehorn","kite","mantis","lotus","reed","sail","fanbird","thunderclaw","sand",
-	"maple","tapir","badger","swift","snail","capbear","stoat","moth","eel","mammoth"]
+	"maple","tapir","badger","swift","snail","capbear","stoat","moth","eel","mammoth",
+	"otter","whale","gecko","owl","ram","bee","scorpion","horse","sealion","dragon"]
 const RANGED_BASIC = [1,4,6,8,9,
-	12,14,15,17,19,20,23,24,27,28]
+	12,14,15,17,19,20,23,24,27,28,
+	31,32,33,35,38,39]
 const ELEMENT = ["木","雷","土","火","水","金","风","冰","木","雷",
 	"火","土","风","金","水","木","冰","火","雷","土",
-	"木","火","金","风","水","木","冰","冰","雷","土"]
-const FLYING = [1,6,9,12,17,20,23,27]
+	"木","火","金","风","水","木","冰","冰","雷","土",
+	"水","水","火","火","木","金","金","风","冰","雷"]
+const FLYING = [1,6,9,12,17,20,23,27,
+	31,33,35,39]
 const COLORS = {"木":"88e186","雷":"d4abff","土":"ffc480","火":"ff8463","水":"56d2ff","金":"ffe66c","风":"71efd3","冰":"a3deff"}
 const STRONG = {"金":"木","木":"土","土":"水雷","水":"火","火":"金冰","雷":"水风","风":"木","冰":"风"}
 const STORY = [
@@ -47,22 +55,48 @@ const STORY = [
 	"用尾锥凿开冰眼，趴在洞口等虾上钩。",
 	"腹灯一明一暗，领幼兽绕开冰缝。",
 	"背鳍蓄满闪电，一节节点亮山阶。",
-	"长鼻搬来石柱，给雨季的山溪筑堤。"]
+	"长鼻搬来石柱，给雨季的山溪筑堤。",
+	"每逢涨潮，它把最圆的珍珠抱在胸前挡浪。",
+	"背帆升起时，迷航的渔舟都跟着它回港。",
+	"小蜥蜴甩掉尾尖的火星，恰好点燃一炉新瓷。",
+	"腹灯忽明忽暗，它正给夜市收摊的摊主照路。",
+	"桃核卡进弯角，跑过的山坡来年便开满花。",
+	"六角蜜房挂在前足，送到巢里仍是温的。",
+	"它将砂粒封进尾钩，等上一季就成了琥珀。",
+	"鬃毛掠过沙丘时，脚下竟不留一道蹄印。",
+	"它拿头顶的冰簪划开冰壳，给小海豹换气。",
+	"它用双角梳理星河，把散落的雷光串成星座。"]
 const BASE = [[7,8,5,4,6],[4,7,9,8,3],[10,4,2,8,10],[6,6,7,7,5],[6,9,6,6,5],[9,5,3,6,9],[5,7,10,7,4],[5,8,9,7,4],[9,10,6,7,8],[7,9,10,10,5],
 	[6,5,6,8,5],[9,4,4,7,9],[4,8,10,7,4],[5,5,9,9,4],[7,9,5,5,6],[7,8,8,6,5],[8,6,6,7,7],[5,9,9,8,4],[8,5,4,9,8],[7,8,7,6,8],
 	[5,8,9,6,4],[8,5,4,8,6],[7,5,6,8,7],[4,7,10,8,4],[8,10,2,6,8],
-	[9,6,4,7,7],[6,5,10,9,4],[5,10,8,7,5],[6,9,8,9,4],[10,5,3,8,9]]
+	[9,6,4,7,7],[6,5,10,9,4],[5,10,8,7,5],[6,9,8,9,4],[10,5,3,8,9],
+	[8,8,6,6,7],[10,9,4,8,7],[6,6,9,9,4],[6,10,8,9,5],[9,8,5,6,9],
+	[4,7,10,8,5],[8,5,7,10,7],[7,7,10,9,5],[9,9,6,7,8],[9,10,9,10,6]]
 const STAT = ["生命","法力","速度","攻击","防御"]
 const RATE = [0.64,0.55,0.16,0.39,0.48,0.38,0.32,0.27,0.22,0.12,
 	0.57,0.44,0.42,0.37,0.4,0.32,0.31,0.29,0.24,0.28,
-	0.56,0.51,0.45,0.41,0.39,0.36,0.29,0.28,0.24,0.21]
+	0.56,0.51,0.45,0.41,0.39,0.36,0.29,0.28,0.24,0.21,
+	0.41,0.24,0.39,0.26,0.29,0.38,0.31,0.24,0.24,0.16]
 const TOKENS = ["凡","黄","玄","地","天"]
 const MULT = [1.0,1.5,2.0,5.0,100.0]
 const TALENT = [["新芽","春神"],["夜行","雷嗅"],["岩壁","山魂"],["余烬","心火"],["泉涌","沧浪"],["铜甲","金身"],["轻羽","追云"],["踏雪","月华"],["花雨","长生"],["鸣雷","雷狱"],
 	["炭火","炉心"],["瓦盾","地脉"],["乘风","天游"],["快剪","流金"],["蓄露","莲心"],["轻蹄","长歌"],["厚脂","寒壁"],["暖羽","丹霞"],["甲壳","雷震"],["沙甲","流沙"],
 	["叶伞","秋收"],["余温","吞炭"],["寻宝","破财"],["穿云","燕返"],["墨池","泼墨"],
-	["菌衣","共生"],["凿冰","探穴"],["夜灯","凝光"],["蓄电","过载"],["厚土","筑堤"]]
+	["菌衣","共生"],["凿冰","探穴"],["夜灯","凝光"],["蓄电","过载"],["厚土","筑堤"],
+	["护珠","拾贝"],["扬帆","深潜"],["灶心","蜕尾"],["灯信","长明"],["桃香","花期"],
+	["采蜜","蜂拥"],["琥甲","封砂"],["追沙","逐日"],["浮冰","冰心"],["星芒","天枢"]]
 const TALENT_EFFECT = {
+	"护珠":"满蓝时受伤减半", "拾贝":"普攻第二击回复12法力",
+	"扬帆":"战技命中增加4战意", "深潜":"完美闪避获得2秒护盾",
+	"灶心":"地面普攻增伤25%", "蜕尾":"受击刷新闪避并回复8法力",
+	"灯信":"召唤伙伴回复25法力", "长明":"战意爆发延长2秒",
+	"桃香":"第三击回复3%生命", "花期":"每波开场召唤冷却清零",
+	"采蜜":"击杀缩短召唤冷却3秒", "蜂拥":"召唤伙伴加速普攻4秒",
+	"琥甲":"战意过半时减伤30%", "封砂":"第三击定身小怪1.2秒",
+	"追沙":"闪避缩短战技冷却1秒", "逐日":"完美闪避加速普攻5秒",
+	"浮冰":"受击缩短召唤冷却2秒", "冰心":"扣蓝后过半，战技直击增伤35%",
+	"星芒":"战意爆发期间增伤30%", "天枢":"满蓝施法刷新召唤",
+
 	"新芽":"击杀回复6%生命", "春神":"每波开场回复15%生命",
 	"夜行":"吸取实际伤害的8%为生命", "雷嗅":"雷击向另一敌人传导40%伤害",
 	"岩壁":"受到的伤害降低18%", "山魂":"法力抵伤，最多抵消一半",
@@ -102,8 +136,16 @@ const WAVES = [
 	[[1,7,13],[24,17,6,0],[8,4]],
 	[[4,15,6,14],[8,5,25,6],[5,4,4]],
 	[[7,4,26,16],[19,27,6,4],[7,1,5]],
-	[[9,18,28,3],[8,6,29,5],[9,3,6]]]
-const HINT = ["跳过震地，木系可破土甲","冰与雷能击落风鹤","金系破花冠，躲开落雷","用火克金，避开水弹","火克冰，闪避冰柱","用土系迎战雷殿之主"]
+	[[9,18,28,3],[8,6,29,5],[9,3,6]],
+	[[30,4,14],[30,24,12],[31]],
+	[[32,10,21],[33,32,17,3],[33,32,21]],
+	[[35,0,8],[34,35,15,25],[34,35,0]],
+	[[36,19,22],[37,36,11,23],[37,36,19]],
+	[[38,7,16],[38,27,26,4],[38,16,27]],
+	[[39,28,18],[37,33,31,9],[39,35,30]]]
+const HINT = ["跳过震地，木系可破土甲","冰与雷能击落风鹤","金系破花冠，躲开落雷","用火克金，避开水弹","火克冰，闪避冰柱","用土系迎战雷殿之主",
+	"潮涌三连，朝浪头闪避","火阵围拢，留在两侧之间","花雨交错，移到空隙",
+	"沙暴追身，别原地停留","冰刺夹击后回到原位","星雷先近后远，折返躲避"]
 const SLOTS = ["武器","防具","饰品","法宝"]
 const SETS = ["枫火","云霞","月影","碧波","霜华","天雷"]
 const SUFFIX = ["刃","甲","佩"]
@@ -128,12 +170,17 @@ const MOVES = [
 	["凝霜","冰",50,"slow"],["流霞","火",40,"fan"],["震鼓","雷",58,"chain"],["沙垒","土",48,"guard"],
 	["枫雨","木",38,"fan"],["喷炭","火",54,"bolt"],["钱盾","金",46,"guard"],["织岚","风",39,"fan"],
 	["墨涌","水",45,"heal"],["菌生","木",48,"heal"],["尾锥","冰",57,"bolt"],["霜灯","冰",49,"slow"],
-	["引电","雷",60,"chain"],["岩堤","土",51,"guard"]]
+	["引电","雷",60,"chain"],["岩堤","土",51,"guard"],
+	["珠幕","水",48,"guard"],["卷潮","水",39,"fan"],["流焰","火",59,"bolt"],
+	["灯雨","火",40,"fan"],["桃露","木",50,"heal"],["采金","金",38,"fan"],
+	["钩月","金",65,"bolt"],["风驰","风",43,"fan"],["冰汐","冰",53,"slow"],
+	["星落","雷",69,"chain"]]
 const EFFECT = {"heal":"回复生命","chain":"连锁伤害","guard":"短暂无敌","bolt":"穿透重击","fan":"三向齐射","slow":"减速敌群"}
 const IMPACT = {"火":"首击爆燃","雷":"引雷连锁","风":"中刃折返","土":"岩柱挑空","冰":"冰封小怪","金":"飞剑追击","木":"藤蔓定身","水":"命中回蓝"}
 const STONE = [12,13,14,15,16,17,18,19,12,13,
 	15,14,18,17,16,12,19,15,13,14,
-	12,15,17,18,16,12,19,19,13,14]
+	12,15,17,18,16,12,19,19,13,14,
+	16,16,15,15,12,17,17,18,19,13]
 const MAX_LEVEL = 99
 const MAX_LUCK = 20
 const MOVE_CAP = 5
@@ -186,8 +233,7 @@ var plans=[0,0,0,0,0]
 var ore=0
 var fusion_stones=0
 var play_seconds := 0.0
-var ascent_times={}
-const SAVE_KEYS = ["ascent_times","play_seconds","fusion_stones","plans","ore","stardust","star_ranks","void_best","pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","coins","stage","unlocked","cleared","essence","wins"]
+const SAVE_KEYS = ["play_seconds","fusion_stones","plans","ore","stardust","star_ranks","void_best","pills","team","marks","tokens","stones","gear","catalog","seen","leader","assist","coins","stage","unlocked","cleared","essence","wins"]
 var rng = RandomNumberGenerator.new()
 var coins := 0
 var pills := 0
@@ -390,7 +436,6 @@ func export_data() -> Dictionary:
 func restore(data:Dictionary) -> bool:
 	var migrated=not data.has("team") or data.has("stars") or data.has("claims")
 	play_seconds=0.0
-	ascent_times={}
 	pills=0
 	plans=[0,0,0,0,0]
 	ore=0
@@ -399,6 +444,11 @@ func restore(data:Dictionary) -> bool:
 		for key in SAVE_KEYS:
 			if data.has(key):
 				set(key,data[key])
+		# A completed six-island save had no next stage to unlock.
+		if cleared and unlocked==5:
+			unlocked=6
+			cleared=false
+			migrated=true
 	elif data.has("level"):
 		coins=data.get("coins",0)
 		team[leader].lv=clampi(data.level,1,MAX_LEVEL)
@@ -895,7 +945,7 @@ func drops(u,boss):
 			continue
 		match key:
 			"mark": return [{"type":"mark","unit":u.duplicate(true)}]
-			"gear": return [{"type":"gear","item":roll_item(stage*4+rng.randi_range(0,2))}]
+			"gear": return [{"type":"gear","item":roll_item(gear_region(stage)*4+rng.randi_range(0,2))}]
 			"stone": return [{"type":"stone","move":STONE[u.kind]}]
 			"ore": return [{"type":"ore","count":1}]
 			"essence": return [{"type":"essence" if stage>=1 else "pill"}]
@@ -940,6 +990,12 @@ func collect(drop,track_haul=true):
 	if track_haul:
 		record(loot_name(drop),drop.get("count",1))
 
+# The two coasts share the six gear sets, keeping saved item IDs stable.
+const OUTER_SETS=[3,0,2,1,4,5]
+
+func gear_region(chapter:int) -> int:
+	return chapter if chapter<6 else OUTER_SETS[chapter-6]
+
 func completed(index:int) -> bool:
 	return index<unlocked or (index==CHAPTERS.size()-1 and cleared)
 
@@ -960,7 +1016,7 @@ func roll_prize() -> Dictionary:
 			"ore": return {"type":"ore","count":1}
 			"pill": return {"type":"pill"}
 			"stone": return {"type":"stone","move":12+rng.randi_range(0,stones.size()-1)}
-			"gear": return {"type":"gear","item":roll_item(unlocked*4+rng.randi_range(0,2))}
+			"gear": return {"type":"gear","item":roll_item(gear_region(unlocked)*4+rng.randi_range(0,2))}
 			"token": return {"type":"token","rank":prize.rank}
 	return {}
 

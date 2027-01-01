@@ -3,8 +3,6 @@ extends "res://src/journey.gd"
 signal cue(name: String)
 signal settled(won: bool)
 signal intermission
-const Ascent=preload("res://src/ascent.gd")
-var ascent=null
 const Styles=preload("res://src/spirit_styles.gd")
 var style=new_style()
 
@@ -97,7 +95,39 @@ const REINFORCEMENTS=[
 	[[13,7],[17,1],[6,13]],
 	[[14,15,4],[5,6,14],[15,4]],
 	[[16,19,7],[4,16,1],[19,16]],
-	[[18,3,9],[7,18,6],[1,18,5]]]
+	[[18,3,9],[7,18,6],[1,18,5]],
+	[[14,30],[24,30],[30,14]],
+	[[10,32],[17,21,32],[33,32]],
+	[[8,35],[0,15,34],[35,25]],
+	[[36,22],[19,11,37],[36,23]],
+	[[7,38],[16,26,27],[38,4]],
+	[[28,39],[18,37,9],[33,31,30]]]
+const WEATHER=["木","火","雷","水","冰","雷","水","火","木","风","冰","雷"]
+# Lane offsets point towards the roomier side of the arena. Delay is in seconds.
+const PATTERNS=[
+	[[0,1.0],[198,1.35],[396,1.70]],
+	[[-185,1.0],[185,1.0],[0,1.58]],
+	[[-300,1.0],[0,1.0],[300,1.0],[-150,1.65],[150,1.65]],
+	[[0,.9],[158,1.15],[316,1.4],[474,1.65]],
+	[[0,.95],[-190,1.55],[190,1.55]],
+	[[0,.9],[185,1.18],[370,1.46],[555,1.74],[0,2.20]]]
+
+func weather():
+	return "雷" if in_void() else WEATHER[stage]
+
+func forecast():
+	trap_time=4.3 if stage==1 or stage>=6 else 3.4
+	var direction=1 if hero.x<width/2 else -1
+	if stage>=6:
+		for point in PATTERNS[stage-6]:
+			var x=hero.x+direction*point[0]
+			if x>=20 and x<=width-20:
+				traps.append({"time":point[1],"x":x})
+	else:
+		traps.append({"time":1.0,"x":hero.x})
+		if stage>=2 and wave==2:
+			traps.append({"time":1.2,"x":hero.x+266*direction})
+
 const POISE_TIME=1.35
 const POISE_HITS=4
 var gain := 0
@@ -116,8 +146,6 @@ var tower=false
 var kills=0
 var difficulty:int:
 	get:
-		if ascent!=null:
-			return ascent.index
 		if in_void():
 			return 2+mini(6,floori(wave/5.0))
 		return mini(5,floori((tower_level-1+wave)/5.0)) if tower else stage
@@ -154,7 +182,9 @@ const EMIT=[Vector2(123,-79),Vector2(126,-112),Vector2(148,-73),Vector2(145,-68)
 	Vector2(144,-102),Vector2(143,-112),
 	Vector2(120,-84),Vector2(139,-125),Vector2(126,-62),Vector2(153,-114),
 	Vector2(128,-73),Vector2(97,-105),Vector2(115,-87),Vector2(107,-168),
-	Vector2(152,-140),Vector2(143,-127)]
+	Vector2(152,-140),Vector2(143,-127),
+	Vector2(104,-79),Vector2(128,-92),Vector2(114,-77),Vector2(86,-99),Vector2(96,-108),
+	Vector2(124,-74),Vector2(124,-71),Vector2(122,-186),Vector2(117,-100),Vector2(123,-99)]
 
 func emission(k,feet,direction,height):
 	if k==3:
@@ -164,6 +194,12 @@ func emission(k,feet,direction,height):
 # Visual sockets at contact, by combo step. Gameplay continues to use the
 # horizontal lane in player_emission, even for a banked wing or a raised horn.
 const BASIC_TIPS={
+	"whale":[Vector2(137,-87),Vector2(124,-119),Vector2(145,-97)],
+	"gecko":[Vector2(124,-71),Vector2(116,-86),Vector2(132,-78)],
+	"owl":[Vector2(109,-96),Vector2(96,-121),Vector2(125,-104)],
+	"bee":[Vector2(132,-61),Vector2(115,-94),Vector2(139,-52)],
+	"sealion":[Vector2(122,-89),Vector2(116,-112),Vector2(125,-92)],
+	"dragon":[Vector2(126,-86),Vector2(119,-117),Vector2(132,-94)],
 	"maple":[Vector2(113,-73),Vector2(113,-82),Vector2(125,-84)],
 	"swift":[Vector2(157,-105),Vector2(144,-146),Vector2(167,-111)],
 	"snail":[Vector2(116,-68),Vector2(124,-77),Vector2(137,-65)],
@@ -219,22 +255,9 @@ func refresh_stats():
 	max_hp=attributes[0]
 	max_mp=attributes[1]
 
-func climbing():
-	return ascent!=null and phase==Phase.ROAD
-
-func start_ascent(index):
-	if index<0 or index>=Ascent.ROUTES.size() or (in_void() and not ended):
-		return false
-	trial=false
-	begin()
-	ascent=Ascent.new(index,level)
-	hero=ascent.point(self,0,0)
-	return true
-
 func begin(endless=false,chaos=false):
 	if chaos and level<VOID_LEVEL:
 		return false
-	ascent=null
 	rift={}
 	if chaos:
 		var counts=[]
@@ -522,7 +545,7 @@ func endless_wave():
 	return group
 
 func patrol():
-	return ascent==null and not (trial or tower or in_void())
+	return not (trial or tower or in_void())
 
 func spawn(part=0):
 	style.rammed.clear()
@@ -532,19 +555,16 @@ func spawn(part=0):
 	ready=false
 	grace=maxf(grace,(2.0 if relic(2) else 1.15)+card_count(10))
 	match gift(primary()):
+		"花期": cooldown.call=0
 		"墨池": mp=minf(max_mp,mp+35)
 		"夜灯": energy=mini(100,energy+20)
 		"春神": heal_player(.15*max_hp)
 		"金身": grace+=3
 	var types: Array = endless_wave() if tower or in_void() else WAVES[stage][wave]
-	if ascent!=null:
-		types=[ascent.route.keeper if ascent.secret else ascent.route.boss]
 	var extra=patrol() and pack==(0 if wave==2 else 1)
 	if extra:
 		types=REINFORCEMENTS[stage][wave]
 	var title=NAMES[types[0]] if wave==2 and not extra else "第%d阵"%(wave+1)
-	if ascent!=null:
-		title=ascent.place()+"  ·  "+title
 	if patrol():
 		title+="  ·  第 %d / 2 波"%(pack+1)
 	if tower:
@@ -560,11 +580,7 @@ func spawn(part=0):
 		var kind=types[j]
 		var u=individual(kind)
 		var boss=j==0 and not tower and not extra and ((wave+1)%5==0 if in_void() else wave==2)
-		if ascent!=null:
-			u.lv=mini(MAX_LEVEL,ascent.entry_level+ascent.index+int(ascent.secret))
-			if ascent.secret:
-				u.hidden=true
-		elif in_void():
+		if in_void():
 			u.lv=level
 		elif tower:
 			u.lv=mini(MAX_LEVEL,tower_level+wave)
@@ -584,18 +600,15 @@ func spawn(part=0):
 			scale_void_enemy(foe)
 		else:
 			foe.stats=stats(u,false)
-			if ascent!=null:
-				# Mid-level teams can open with a burst after lighting the three lamps.
-				var growth=minf(1.0,(ascent.entry_level-1)/14.0)
-				var endurance=(4.0+growth*5.5 if ascent.secret else 2.4+growth*2.2)
-				foe.max=roundi(foe.stats[0]*(endurance+ascent.index*(.6+growth)))
-			else:
-				foe.max=roundi(foe.stats[0]*(5.0 if boss else (.68 if flying else 1.04))*(1+.39*difficulty)*(1.48 if trial else 1.0))
+			foe.max=roundi(foe.stats[0]*(5.0 if boss else (.68 if flying else 1.04))*(1+.39*mini(5,difficulty)+.12*maxi(0,difficulty-5))*(1.48 if trial else 1.0))
 		foe.hp=foe.max
 		foes.append(foe)
 
 func award_xp(boss):
 	var reward=(12+4*difficulty)*(4 if boss else 1)
+	if not tower and stage>=6:
+		# Help a team coming straight from the inner sea catch the new level bands.
+		reward*=3
 	var old_level=level
 	var gained=add_xp(primary(),reward)
 	xp_gain+=gained
@@ -692,11 +705,12 @@ func fire_forward(axis,basic):
 		var chain_power=0
 		if move[1]=="雷":
 			chain_power=roundi(attributes[3]*.78)*(2 if key=="雷狱" else 1)
-		effect(origin,"cast",.33,move[1],face)
+		var motif=str(u.kind) if u.kind>=30 and u.move==signature(u.kind) else ""
+		effect(origin,"cast",.46,move[1],face,motif)
 		for angle in ([-.29,0.0,.29] if move[3]=="fan" else [0.0]):
 			shots.append({"p":origin,"v":dir.rotated(angle)*915,"start_x":hero.x,"face":face,
 				"kind":u.kind,"good":true,"gift":key,"hits":[],"life":2.6,"element":move[1],"power":int(move[2]+attributes[3]*.81),
-				"chain_power":chain_power,"center":angle==0.0,"returning":false})
+				"charged_spell":key=="冰心" and mp*2>max_mp,"chain_power":chain_power,"center":angle==0.0,"returning":false})
 		special(u)
 	cue.emit("fire")
 
@@ -716,6 +730,8 @@ func basic_hit(f,hit_step,attack,airborne,direction,element="",key="",kind=-1,so
 	var power=[0,1,5,18][hit_step]+attack
 	if airborne:
 		power=roundi(power*(1+.30*card_count(20)))
+	if key=="灶心" and not airborne:
+		power=roundi(power*1.25)
 	if key=="轻羽" and airborne:
 		power=roundi(power*1.35)
 	strike(f,roundi(power*1.35) if pursuit else power,hit_step==3 or pursuit,element,true,key,hit_step)
@@ -741,8 +757,6 @@ func act(key: String, axis: float):
 		swap_roles()
 		return
 	ready = false
-	if climbing() and ascent.input(self,key):
-		return
 	if (cooldown[key]>0 and not (key=="call" and energy==100)) or dash>0:
 		return
 	if key == "dash":
@@ -786,6 +800,9 @@ func act(key: String, axis: float):
 			effect(hero-Vector2(0,198),"label",0.65,"灵力不足")
 			return
 		match gift(primary()):
+			"天枢":
+				if mp>=max_mp:
+					cooldown.call=0
 			"凝光":
 				if mp>=max_mp:
 					energy=mini(100,energy+35)
@@ -806,7 +823,7 @@ func act(key: String, axis: float):
 			style.tempo=3.5
 			Styles.flash(self,15,hero)
 		if burst:
-			frenzy=FRENZY_TIME+1.5*card_count(23)
+			frenzy=FRENZY_TIME+1.5*card_count(23)+(2 if gift(primary())=="长明" else 0)
 			energy=0
 			grace=maxf(grace,1.15)
 			if partner<0:
@@ -815,6 +832,8 @@ func act(key: String, axis: float):
 			effect(hero-Vector2(0,184),"ally",.95,partner,face)
 			special(team[assist],true)
 			match gift(primary()):
+				"灯信": mp=minf(max_mp,mp+25)
+				"蜂拥": style.tempo=maxf(style.tempo,4.0)
 				"共生": heal_player(.12*max_hp)
 				"筑堤": grace=maxf(grace,3.0)
 		if burst and partner>=0:
@@ -831,6 +850,7 @@ func act(key: String, axis: float):
 	if key=="dash":
 		cooldown.dash*=pow(.82,card_count(9))
 		match gift(primary()):
+			"追沙": cooldown.flare=maxf(0,cooldown.flare-1)
 			"踏雪": slow=maxf(slow,1.0)
 			"追云": cooldown.dash*=.5
 	if key=="flare" and in_void():
@@ -913,6 +933,18 @@ func trigger_perks(f,pos,damage):
 # Secondary hits don't trigger talents again or generate a second kill.
 func on_talent_hit(key,f,pos,dealt,mult,hit_step):
 	match key:
+		"拾贝":
+			if hit_step==2:
+				mp=minf(max_mp,mp+12)
+		"桃香":
+			if hit_step==3:
+				heal_player(.03*max_hp)
+		"采蜜":
+			if f.hp<=0:
+				cooldown.call=maxf(0,cooldown.call-3)
+		"封砂":
+			if hit_step==3:
+				Styles.bind(self,f,"土",1.2)
 		"新芽":
 			if f.hp<=0:
 				heal_player(.06*max_hp)
@@ -971,6 +1003,9 @@ func strike(f: Dictionary, amount: int, strong: bool, elem="",direct=true,key=""
 	if hit_step==3:
 		power*=1+.40*card_count(22)
 	match key:
+		"星芒":
+			if frenzy>0:
+				power*=1.3
 		"破财":
 			if f.hp==f.max:
 				power*=1.6
@@ -1039,9 +1074,6 @@ func strike(f: Dictionary, amount: int, strong: bool, elem="",direct=true,key=""
 		if in_void():
 			return
 		award_xp(f.boss)
-		if ascent!=null:
-			ascent.reward(self,f.unit)
-			return
 		if tower:
 			return
 		var reward=(24 if f.boss else 6)+stage*2
@@ -1105,9 +1137,7 @@ func gather(dt):
 func clear_arena():
 	shots.clear()
 	traps.clear()
-	if ascent!=null:
-		ascent.complete(self)
-	elif in_void():
+	if in_void():
 		offer_rewards()
 	elif tower:
 		wave+=1
@@ -1141,6 +1171,8 @@ func hurt(amount:int, elem="", attack=19):
 				grace=maxf(grace,1.6)
 				Styles.blast(self,5,hero-Vector2(0,75),width,attributes[3]+attributes[4]*2)
 			match gift(primary()):
+				"深潜": grace=maxf(grace,2.0)
+				"逐日": style.tempo=maxf(style.tempo,5.0)
 				"燕返": cooldown.dash=0
 				"暖羽": heal_player(.1*max_hp)
 				"雷震":
@@ -1161,6 +1193,16 @@ func hurt(amount:int, elem="", attack=19):
 	amount=maxi(2,roundi((amount+difficulty*2+attack*.25-attributes[4]*.5)*mult*(1.33 if trial else 1.0)))
 	var key=gift(primary())
 	match key:
+		"护珠":
+			if mp>=max_mp:
+				amount=ceili(amount*.5)
+		"蜕尾":
+			mp=minf(max_mp,mp+8)
+			cooldown.dash=0
+		"琥甲":
+			if energy>50:
+				amount=ceili(amount*.7)
+		"浮冰": cooldown.call=maxf(0,cooldown.call-2)
 		"叶伞":
 			if jumps>0:
 				amount=ceili(amount*.7)
@@ -1233,7 +1275,9 @@ func skill_hit(s,f):
 		strike(f,s.power,true,s.element,false)
 		return
 	var key=s.get("gift",gift(primary()))
-	strike(f,s.power,true,s.element,true,key)
+	if key=="扬帆" and frenzy<=0:
+		energy=mini(100,energy+4)
+	strike(f,roundi(s.power*1.35) if s.get("charged_spell",false) else s.power,true,s.element,true,key)
 	if relic(4):
 		slow=maxf(slow,1.0)
 	match s.element:
@@ -1311,7 +1355,7 @@ func update_foe(f: Dictionary, dt: float):
 	var dx = hero.x-f.x
 	var boss = f.boss
 	var flying = f.flying
-	if boss and ((stage>0 or trial or in_void()) if ascent==null else ascent.secret) and not f.charged and f.hp*2<f.max:
+	if boss and (stage>0 or trial or in_void()) and not f.charged and f.hp*2<f.max:
 		f.charged=true
 		cue.emit("roar")
 		effect(Vector2(width/2,180),"notice",1.0,NAMES[f.kind]+"   破阵")
@@ -1350,6 +1394,11 @@ func update_foe(f: Dictionary, dt: float):
 				elif f.kind==6:
 					f.x=width-f.x
 					effect(pos,"jump",.4)
+				elif stage>=6 and not in_void():
+					# Keep the scheduled pattern readable. Do not stack a second
+					# barrage on top of it.
+					if traps.is_empty():
+						forecast()
 				else:
 					for offset in [-165,0,165]:
 						traps.append({"x":hero.x+offset,"time":.95})
@@ -1418,9 +1467,6 @@ func tick(dt: float, axis: float, attacking: bool):
 	for key in cooldown:
 		cooldown[key] = maxf(0,cooldown[key]-dt)
 	moving = axis != 0
-	if climbing():
-		ascent.tick(self,dt,axis)
-		return
 	var start_x=hero.x
 	if dash > 0:
 		hero.x += face*dt*1270
@@ -1440,7 +1486,7 @@ func tick(dt: float, axis: float, attacking: bool):
 			if phase==Phase.FIGHT:
 				effect(hero,"slam",.4)
 				Styles.blast(self,2,hero-Vector2(0,60),305,attributes[3]+attributes[4]*2)
-	if phase==Phase.FIGHT or ascent!=null:
+	if phase==Phase.FIGHT:
 		hero.x=clampf(hero.x,85,width-85)
 		if was_dashing:
 			Styles.on_dash(self,start_x,dash<=0)
@@ -1456,9 +1502,7 @@ func tick(dt: float, axis: float, attacking: bool):
 		return
 	if attacking:
 		act("claw",axis)
-	var hazards=in_void() or trial or (stage>0 and (stage%3==2 or wave==2))
-	if ascent!=null:
-		hazards=ascent.secret or not traps.is_empty()
+	var hazards=in_void() or trial or (stage>=6 and wave>0) or (stage>0 and (stage%3==2 or wave==2))
 	if not tower and phase==Phase.FIGHT and hazards:
 		if in_void() and wave>=5:
 			trap_time-=dt
@@ -1469,21 +1513,12 @@ func tick(dt: float, axis: float, attacking: bool):
 					traps.append({"time":1.35,"x":hero.x+200*(1 if hero.x<width*.5 else -1)})
 		elif not in_void():
 			trap_time -= dt
-		if ascent!=null:
-			if ascent.secret and trap_time<=0:
-				ascent.hazard(self)
-		elif not in_void() and trap_time<=0:
-			trap_time = 4.3 if stage==1 else 3.4
-			traps.append({"time":1.0,"x":hero.x})
-			if stage>=2 and wave==2:
-				traps.append({"time":1.2,"x":hero.x + (266 if hero.x<width/2 else -266)})
+		if not in_void() and trap_time<=0:
+			forecast()
 		for trap in traps.duplicate():
 			trap.time -= dt
 			if trap.time<=0 and absf(trap.x-hero.x)<76:
-				var element="雷" if in_void() else ["木","火","雷","水","冰","雷"][stage]
-				if ascent!=null:
-					element=ELEMENT[foes[0].kind]
-				hurt(16,element)
+				hurt(16,weather())
 				if ended:
 					return
 			if trap.time< -0.21:

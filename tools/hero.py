@@ -7,7 +7,7 @@ milk="fff3cf"
 honey="ffca52"
 defs=(grad("fur","ffb23c","fc6520","c83123")+grad("gold","fff89b","ffcd3e","dc6520")
       +grad("wool","fffbea","fff0c1","ffc470")+grad("fire","fff58b","ffb321","ff4123")
-      +grad("coat","4fd6bd","138284","133650")+grad("black","533145","2c2239","191932")
+      +grad("coat","68f1ca","108a92","192c4f")+grad("black","533145","2c2239","191932")
       +grad("red","ff5140","e81b2a","98132f")+grad("sky","133152","13a5aa"))
 def path(d,fill,line=4):
     return p(d,fill,ink,line)
@@ -22,7 +22,7 @@ def eye(fierce,blink):
     if blink:
         return p("-12 2 Q0 8 11 -1","-",ink,4)
     s=e(0,0,10.5,14,ink)+e(0,1,8,11,"ff9c19")+e(1,-2,7,10,"26182d")
-    s+=e(4,-6,3.6,4,"fffefa")+e(-2,6,1.6,1.6,"fff397")
+    s+=e(4,-6,4.2,4.6,"fffefa")+e(-2,6,2.4,2.2,"fff397")
     s+=p("-14 -11 Q0 -17 10 -10 L6 -6Z",ink)
     if fierce:
         s+=p("-16 -16 L13 -6 L12 -13 L-16 -21Z",milk)

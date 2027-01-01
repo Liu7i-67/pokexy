@@ -148,6 +148,32 @@ func techniques():
 		b.hp=100
 		var ok=false
 		match k:
+			30,32,33,35,36,39:
+				b.grace=1
+				b.mp=0
+				b.cooldown.call=6
+				f.hp=4000
+				other.x=f.x+190
+				for j in (4 if k==39 else 1):
+					b.basic_hit(f,2 if k==36 else 3,50,true,1,"","",k,b.leader)
+				match k:
+					30,36: ok=b.chain==2
+					32: ok=other.hp<10000
+					33: ok=b.mp==12
+					35: ok=b.cooldown.call==4
+					39: ok=b.mp>=32 and b.style.charges[b.leader]==0
+			31,34,38:
+				other.x=f.x+95
+				b.act("flare",1)
+				b.skill_hit(b.shots[1] if k==31 else b.shots[0],f)
+				match k:
+					31: ok=f.push==820
+					34: ok=other.get("bind",0)>1
+					38: ok=other.hp<10000
+			37:
+				b.act("dash",1)
+				advance(b,14)
+				ok=b.style.tempo>1
 			0,3,9,13:
 				for i in 3:
 					b.act("claw",1)

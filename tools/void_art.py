@@ -76,7 +76,15 @@ for side in [-1,1]:
         shard(d,400+a*side,b,s)
 scaled=gate.resize((500,400),Image.Resampling.LANCZOS)
 sky.paste(scaled,(800,66),scaled)
-sky.save('art/void.png')
+# Paint the gate's reflection and starlight spilling past its spokes.
+a=np.asarray(sky,dtype=np.float32)
+glints=np.asarray(sky.filter(ImageFilter.GaussianBlur(8)),dtype=np.float32)
+a+=np.maximum(0,glints-77)*.44
+curtain=np.exp(-((y-225-90*np.sin(x*.005)) / 95)**2)
+threads=(.5+.5*np.sin(.031*x+.002*y+.55*np.sin(.086*x)))**2
+a+=(curtain*threads)[...,None]*[12,36,49]
+a+=np.exp(-((r-169)/27)**2)[...,None]*[7,22,33]
+Image.fromarray(np.clip(a,0,255).astype(np.uint8)).save('art/void.png')
 marker=Image.new('RGBA',(1600,640))
 marker.paste(gate,(0,0))
 glow=Image.new('RGBA',gate.size,'#96ffff')

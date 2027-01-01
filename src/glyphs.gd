@@ -14,5 +14,6 @@ const NAMES = [
     "wear", "remove", "map", "sword", "armor", "ring", "relic", "flag", "fight", "shrine",
     "gift", "finish", "backpack", "equip", "contract", "journal", "move20", "move21", "move22", "move23",
     "move24", "move25", "move26", "move27", "move28", "move29", "move30", "move31", "move32", "move33",
-    "move34", "move35", "move36", "move37", "move38", "move39",
+    "move34", "move35", "move36", "move37", "move38", "move39", "move40", "move41", "move42", "move43",
+    "move44", "move45", "move46", "move47", "move48", "move49",
 ]

@@ -4,14 +4,15 @@ var chart=preload("res://src/world_map.gd").new()
 var title_menu
 var islands={}
 const VoidMenu=preload("res://src/void_menu.gd")
+var outer=false
 const MAP_SCENES=Battle.SCENES+["tower","void"]
 const AQUA=Color("83ead9")
 const MUTED=Color("accccf")
-const LACQUER=Color("231c32fc")
-const HAIR=Color("836052")
-const PLATE=Color("382a40")
-const DARK=Color("171324")
-const COPPER=Color("ce995b")
+const LACQUER=Color("101f33fc")
+const HAIR=Color("456176")
+const PLATE=Color("1c344b")
+const DARK=Color("0c1629")
+const COPPER=Color("e5b876")
 const SECTION=["灵兽志","契约台","行囊","炼宝炉","藏器录","抽奖机"]
 const ENTRY=["dex","seal","gear","forge","index","lottery"]
 const SYMBOL=["book","seal","pouch","jar","armory","reward"]
@@ -64,13 +65,13 @@ var cx:float:
 	get: return W*.5
 
 func _ready():
-	textures.peaks=preload("res://art/peaks.png")
 	for scene in MAP_SCENES:
 		islands[scene]=load("res://art/island_"+scene+".png")
 	super._ready()
 	if not readonly:
 		title_menu=preload("res://src/title_menu.gd").new()
 		add_child(title_menu)
+	outer=b.stage>=6
 	chart.reveal(b.SCENES[b.stage])
 
 func start_journey(number:int,fresh:bool):
@@ -98,7 +99,7 @@ func start_journey(number:int,fresh:bool):
 	result_delay=0
 	title_menu.slots.clear()
 	who=b.leader
-	region=b.stage
+	region=b.gear_region(b.stage)
 	slot=0
 	pick=0
 	preview_until=-1.0
@@ -109,6 +110,7 @@ func start_journey(number:int,fresh:bool):
 	batch=false
 	selected.clear()
 	chart.reset()
+	outer=b.stage>=6
 	chart.reveal(b.SCENES[b.stage])
 	until=0
 	if b.resume_run():
@@ -187,7 +189,7 @@ func _input(event):
 				return
 		chart.press(id,pt)
 	elif chart.release(id,pt):
-		for i in MAP_SCENES.size():
+		for i in visible_islands():
 			if chart.contains(chart.PLACES[MAP_SCENES[i]],pt):
 				action(MAP_SCENES[i] if i>=b.SCENES.size() else "isle"+str(i))
 				return
@@ -214,7 +216,7 @@ func line(x,y,w):
 	draw_line(pos(x,y),pos(x+w,y),HAIR,1.5,true)
 
 func band(x,y,w,h,on=false):
-	box(area(x,y,w,h),Color("733340") if on else PLATE,GOLD if on else HAIR,3 if on else 1,17)
+	box(area(x,y,w,h),Color("11615f") if on else PLATE,GOLD if on else HAIR,3 if on else 1,17)
 
 func use_button(key,words,x,y,w,h,bright=false,active=true,px=26):
 	menu_button(key,words,area(x,y,w,h),active,bright and active,px)
@@ -237,7 +239,8 @@ func drop_bonus():
 func heading(title,desc=""):
 	draw_rect(Rect2(0,-offset_y,W,H),Color("09142695"))
 	box(area(75,35,1290,740),LACQUER,COPPER,4,33)
-	box(area(86,46,1268,718),Color.TRANSPARENT,Color("795038"),2,26)
+	pic("inlay",pos(720,405),Vector2(1276,726))
+	box(area(86,46,1268,718),Color.TRANSPARENT,Color("7c735e"),2,26)
 	pic("plaque",pos(259,101),Vector2(318,78))
 	txt(title,259,101,34,GOLD)
 	if desc!="":
@@ -263,7 +266,6 @@ func draw_screen():
 	match mode:
 		"world": world()
 		"tower": tower_info()
-		"routes": AscentView.menu(self)
 		"void": VoidMenu.intro(self)
 		"stars","team_stars": VoidMenu.stars(self)
 		"choices": VoidMenu.choices(self)
@@ -343,9 +345,9 @@ func draw_island(i):
 	disk(Vector2(0,216),175,Color("11375466"),Color("9afbf4aa"),5)
 	draw_arc(Vector2(0,216),183,.22,2.61,64,Color("e7ffffab"),3,true)
 	transform()
-	if lit:
+	if lit and (i==b.stage or tower or chaos):
 		draw_texture_rect_region(tex,rect,Rect2(Vector2(tile.x,0),tile))
-	draw_texture_rect_region(tex,rect,Rect2(Vector2.ZERO,tile),Color.WHITE if lit else Color("d1e0ec"))
+	draw_texture_rect_region(tex,rect,Rect2(Vector2.ZERO,tile),Color.WHITE if lit else Color("cbd8ec"))
 	# Scale the painting freely but keep the two lines legible at both limits.
 	var magnify=chart.label_scale()
 	transform(at+Vector2(0,98*z),0,Vector2.ONE*magnify)
@@ -356,11 +358,11 @@ func draw_island(i):
 		var x=side*71
 		draw_colored_polygon(PackedVector2Array([Vector2(x,-20),Vector2(x+5,-13),Vector2(x,-6),Vector2(x-5,-13)]),trim)
 	label("混沌虚空" if chaos else "通天塔" if tower else b.CHAPTERS[i],Vector2(0,-13),28,PAPER,0)
-	label("主控 30 级" if chaos else "无尽练级" if tower else recommended(i),Vector2(0,17),21,GOLD if lit else Color("afe4e9"),0)
+	label("主控 30 级" if chaos else "无尽练级" if tower else ("已通关" if b.completed(i) else recommended(i)),Vector2(0,17),21,GOLD if lit else Color("afe4e9"),0)
 	transform()
 
 func map_controls():
-	var middle=Vector2(inset+120,271)
+	var middle=Vector2(inset+116,296)
 	box(Rect2(middle-Vector2(109,34),Vector2(218,68)),LACQUER,COPPER,3,32)
 	for i in 3:
 		var at=middle+Vector2(70*(i-1),0)
@@ -377,11 +379,22 @@ func map_controls():
 			if i==2:
 				draw_line(at-Vector2(0,13),at+Vector2(0,13),tint,5,true)
 
+func visible_islands():
+	return (range(6,12) if outer else range(6))+[12,13]
+
 func world():
 	var sea_size=Vector2(2200,960)*maxf(1.0,maxf(W/2200,H/960))
 	var drift=((chart.HOME-chart.center)*.12).clamp((Vector2(W,H)-sea_size)/2,(sea_size-Vector2(W,H))/2)
-	pic("sea",Vector2(cx,405)+drift,sea_size)
-	for i in MAP_SCENES.size():
+	pic("sea",Vector2(cx,405)+drift,sea_size,Color("8895ed") if outer else Color.WHITE)
+	var route=visible_islands()
+	for j in 5:
+		var a=chart.screen_point(chart.PLACES[b.SCENES[route[j]]])
+		var d=chart.screen_point(chart.PLACES[b.SCENES[route[j+1]]])
+		for n in range(4,13):
+			var pt=a.lerp(d,n/16.0)
+			pt.x+=sin(PI*n/16)*31*chart.zoom
+			disk(pt,3*chart.zoom,GOLD if route[j]<b.unlocked else Color("d9f8ff88"))
+	for i in route:
 		draw_island(i)
 	var left=inset+28
 	var right=W-inset-28
@@ -392,16 +405,20 @@ func world():
 	label("助战  "+(b.display_name(b.team[b.assist]) if b.partner>=0 else "待结契"),Vector2(left+223,84),21,AQUA,0)
 	buttons.portrait=Rect2(left,11,352,112)
 	pic("plaque",pos(720,48),Vector2(495,95))
-	txt("灵 兽 行 记",720,48,38,GOLD)
+	var coast="外 海" if outer else "内 海"
+	txt(coast,687,48,33,GOLD)
+	txt("切换",787,49,21,AQUA)
+	art("forward",842,48,34)
+	buttons.coast=area(545,8,350,84)
 	box(Rect2(right-432,27,334,73),LACQUER,COPPER,3,32)
 	label(drop_bonus(),Vector2(right-343,64),22,AQUA,0)
 	pic("coin",Vector2(right-235,64),Vector2.ONE*48)
 	label(str(b.coins),Vector2(right-151,64),27,GOLD,0)
 	pic("help",Vector2(right-43,63),Vector2.ONE*91)
 	buttons.help=Rect2(right-87,15,90,93)
-	draw_rect(Rect2(0,664,W,H),Color("21152bef"))
+	draw_rect(Rect2(0,664,W,H),Color("0c1932f7"))
 	draw_line(Vector2(0,664),Vector2(W,664),COPPER,5)
-	draw_line(Vector2(0,672),Vector2(W,672),Color("744035"),2)
+	draw_line(Vector2(0,672),Vector2(W,672),Color("427281"),2)
 	var span=(W-2*inset-343)/8.0
 	for i in 8:
 		var at=Vector2(inset+span*(i+.55),703)
@@ -421,11 +438,6 @@ func world():
 	label("出发",btn.get_center()+Vector2(34,-14),33,PAPER,4,Color("822f1b"))
 	label(b.CHAPTERS[b.stage],btn.get_center()+Vector2(34,21),22,PAPER,2,Color("822f1b"))
 	map_controls()
-	var climb=Rect2(right-161,463,170,100)
-	box(climb,LACQUER,GOLD,3,28)
-	pic("leap",climb.get_center()-Vector2(0,20),Vector2.ONE*68)
-	label("踏云寻秘",climb.get_center()+Vector2(0,26),25,GOLD,0)
-	buttons.routes=climb
 	buttons.main=btn
 	if b.team.size()==1 and b.marks.size()>0 and b.tokens[4]>0 and b.marks[0].kind==0:
 		var gift=Vector2(left+82,177)
@@ -472,7 +484,7 @@ func stage_info():
 		art("el"+b.ELEMENT[k],x,350,43)
 	line(741,389,560)
 	for i in 6:
-		var icon="gear"+str(b.stage*4+i) if i<3 else ["token2","stone"+str(b.STONE[boss]-12),"pill"][i-3]
+		var icon="gear"+str(b.gear_region(b.stage)*4+i) if i<3 else ["token2","stone"+str(b.STONE[boss]-12),"pill"][i-3]
 		art(icon,790+94*i,444,75)
 	txt("融灵石、灵铁   ·   "+drop_bonus(),1024,523,22,AQUA)
 	var mult=b.factor(b.spell()[1],b.ELEMENT[boss])
@@ -894,7 +906,7 @@ func smithy():
 	equipment_panel(detail_index,128,"锻造原件",false)
 	art("supply",270,590,64)
 	txt("灵铁   %d / %d"%[b.ore,b.ORE_COST[r]],455,590,27,AQUA if b.ore>=b.ORE_COST[r] else VoidMenu.DANGER)
-	txt("六岛击杀或抽奖可得灵铁",415,683,23,MUTED)
+	txt("巡游击杀或抽奖可得灵铁",415,683,23,MUTED)
 	for i in range(1,5):
 		var x=738+(i-1)*146
 		band(x,177,133,83,r==i)
@@ -1018,7 +1030,7 @@ func equipment_panel(idx,x,title,selected):
 		if item.has("rare"):
 			txt("稀有 · "+b.RARE[item.rare]+"    "+b.STAT[item.rare]+" +%d（已计入）"%(3*b.STAR_STEP[item.rare]),mid,376,20,GOLD)
 		else:
-			txt(b.CHAPTERS[region_id]+"   ·   附加属性 ×%d"%item.affixes.size(),mid,376,19,MUTED)
+			txt(b.SETS[region_id]+"套装   ·   附加属性 ×%d"%item.affixes.size(),mid,376,19,MUTED)
 	for i in b.PERK_CAP:
 		if i<item.perks.size():
 			var id=item.perks[i]
@@ -1182,7 +1194,7 @@ func equipment():
 			txt(b.item_name(id),738,y+33,27,GOLD)
 			txt(b.STAT[b.GEAR_STAT[i]]+" +%d ~ %d"%b.span(id),979,y+33,24)
 			art("check" if b.catalog.has(id) else "lock",1211,y+40,53)
-			txt(b.CHAPTERS[region]+"掉落" if i<3 else "同套三件合成    ·    "+b.TRAITS[region],915,y+74,22)
+			txt(b.CHAPTERS[region]+"、"+b.CHAPTERS[6+b.OUTER_SETS.find(region)]+"掉落" if i<3 else "同套三件合成    ·    "+b.TRAITS[region],915,y+74,22)
 	else:
 		var mats=b.materials(region)
 		txt(b.SETS[region]+"套装   ·   "+b.TRAITS[region],897,277,26,GOLD)
@@ -1362,10 +1374,10 @@ func lottery():
 			var x=617+346*(i%2)
 			var y=246+68*floori(i/2.0)
 			band(x,y,331,62)
-			art(prize.icon if prize.type!="gear" else "gear"+str(b.unlocked*4),x+47,y+31,58)
+			art(prize.icon if prize.type!="gear" else "gear"+str(b.gear_region(b.unlocked)*4),x+47,y+31,58)
 			txt(prize.name,x+151,y+31,23)
 			txt("%d%%"%prize.weight,x+278,y+31,24,GOLD)
-		txt("装备来自"+b.CHAPTERS[b.unlocked]+"   ·   幸运值不影响抽奖",956,602,21,AQUA)
+		txt("装备套系  "+b.SETS[b.gear_region(b.unlocked)]+"   ·   幸运值不影响抽奖",956,602,21,AQUA)
 	else:
 		reveal_prizes(clock-spin_start)
 	for i in 2:
@@ -1407,8 +1419,6 @@ func result():
 	var paused=mode in ["guide","pause"]
 	var u=b.primary()
 	var place="通天塔   ·   第 %d 层"%(b.wave+1) if b.tower else b.CHAPTERS[b.stage]+("   ·   试炼" if b.trial else "   ·   巡游")
-	if b.ascent!=null:
-		place=b.ascent.place()+"    ·    "+("秘境" if b.ascent.secret else "攀登")
 	if b.in_void():
 		place="混沌虚空   ·   第 %d 波"%(b.wave+1)
 	heading("歇一歇" if paused else ("通关" if won else "惜败"),place)
@@ -1449,13 +1459,7 @@ func result():
 		txt("%d 连击"%b.best,922,210,28,GOLD)
 		art("coin",1081,210,53)
 		txt("+%d"%b.gain,1171,210,28,GOLD)
-		if b.ascent!=null:
-			var extra="新纪录" if won and b.ascent.record else "挑战结束" if won else "再接再厉"
-			if won and b.ascent.falls==0:
-				extra+="  无失足 +20 灵币"
-			txt("%s    ·    点灯 %d / 3    ·    失足 %d 次"%[extra,b.ascent.lights.size(),b.ascent.falls],912,278,24,AQUA)
-		else:
-			txt("本次收获" if won else "已保留拾取的物品",912,278,24,AQUA)
+		txt("本次收获" if won else "已保留拾取的物品",912,278,24,AQUA)
 		var tags=b.haul.keys()
 		if tags.is_empty():
 			txt("本次未拾取物品",920,437,26,MUTED)
@@ -1484,7 +1488,7 @@ func result():
 	if paused:
 		menu_icon("main","resume",area(1004,648,210,101))
 	else:
-		use_button("main","选择山峰" if b.ascent!=null else "下一关" if won and b.stage+1<b.CHAPTERS.size() else "整备队伍",946,659,346,77,true)
+		use_button("main","下一关" if won and b.stage+1<b.CHAPTERS.size() else "整备队伍",946,659,346,77,true)
 
 
 func edit_nickname():
@@ -1602,7 +1606,7 @@ func toggle_pause():
 		"moves":
 			go("team")
 			page=floori(who/5.0)
-		"team","gear","supply","forge","index","seal","dex","lottery","stage","tower","routes","help":
+		"team","gear","supply","forge","index","seal","dex","lottery","stage","tower","help":
 			go("world")
 		"win","loss":
 			go("world")
@@ -1626,7 +1630,7 @@ func action(key):
 	if key=="title" and mode=="help":
 		return_to_title()
 		return
-	if b.in_void() and not b.ended and key in ["world","retry","start","tower","team","void","stars","routes"]:
+	if b.in_void() and not b.ended and key in ["world","retry","start","tower","team","void","stars"]:
 		return
 	if key=="gear" and mode in ["play","pause","guide"]:
 		key="bag"
@@ -1636,6 +1640,16 @@ func action(key):
 	until=0.0
 	var num=int(key.trim_prefix(key.rstrip("0123456789")))
 	match key:
+		"coast":
+			if mode=="world":
+				outer=not outer
+				chart.reset()
+				if outer and b.unlocked>=6:
+					b.stage=b.unlocked
+				elif not outer and b.stage>=6:
+					b.stage=5
+				if outer and b.unlocked<6:
+					tell("通关九霄雷殿后开放外海")
 		"bag":
 			if bag_return!="" or mode in ["gear","supply"]:
 				toggle_pause()
@@ -1643,7 +1657,7 @@ func action(key):
 				bag_return=mode if mode in ["play","pause","guide"] else ""
 				who=b.leader
 				slot=0
-				region=b.stage
+				region=b.gear_region(b.stage)
 				go("gear")
 		"marks":
 			if bag_return=="":
@@ -1749,15 +1763,16 @@ func action(key):
 				tell("印记已丢弃")
 		"main":
 			match mode:
-				"world": go("stage")
+				"world":
+					outer=b.stage>=6
+					go("stage")
 				"pause","guide": toggle_pause()
 				"stage": enter()
 				"tower": enter(false,true)
 				"win","loss":
-					if b.ascent!=null:
-						go("routes")
-					elif mode=="win" and b.stage+1<b.CHAPTERS.size():
+					if mode=="win" and b.stage+1<b.CHAPTERS.size():
 						b.stage+=1
+						outer=b.stage>=6
 						go("stage")
 					else:
 						who=b.leader
@@ -1838,14 +1853,8 @@ func action(key):
 				page=floori(who/5.0)
 				tell("融灵石 +%d，装备已退回行囊"%gain if gain>0 else "无法放生")
 		"tower": go("tower")
-		"routes": go("routes")
 		"start": enter(false,mode=="tower")
-		"retry":
-			if b.ascent!=null:
-				b.start_ascent(b.ascent.index)
-				go("play")
-			else:
-				enter(b.trial,b.tower)
+		"retry": enter(b.trial,b.tower)
 		"hard":
 			if b.completed(b.stage):
 				go("boon")
@@ -1855,8 +1864,9 @@ func action(key):
 			rank=4
 			go("seal")
 		"world":
-			if mode=="win" and b.ascent==null and not b.trial and b.stage+1<b.CHAPTERS.size() and b.stage<b.unlocked:
+			if mode=="win" and not b.trial and b.stage+1<b.CHAPTERS.size() and b.stage<b.unlocked:
 				b.stage+=1
+				outer=b.stage>=6
 				chart.reveal(b.SCENES[b.stage])
 			go("world")
 		"show","combo":
@@ -1890,7 +1900,7 @@ func action(key):
 		"dex","gear","supply","team","moves","index","forge","seal","help":
 			if mode in ["world","stage","tower","void"]:
 				who=b.leader
-				region=b.stage
+				region=b.gear_region(b.stage)
 			if key=="seal":
 				marks_origin=false
 				pick=0
@@ -2004,9 +2014,6 @@ func action(key):
 					if mode in ["stars","team_stars"] and b.upgrade_star(num):
 						sound("coin")
 						tell("全体灵兽   "+b.STAT[num]+" +%d"%b.STAR_STEP[num])
-				"climb":
-					if mode=="routes" and b.start_ascent(num):
-						go("play")
 				"isle":
 					if num>b.unlocked:
 						tell("先通关 "+b.CHAPTERS[num-1])

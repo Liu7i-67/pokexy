@@ -41,6 +41,67 @@ func talents():
 			var element=b.ELEMENT[kind]
 			f.kind=kind
 			match key:
+				"护珠","琥甲","蜕尾","浮冰":
+					b.energy=60
+					b.cooldown.call=5
+					b.cooldown.dash=1
+					if key=="蜕尾":
+						b.mp=0
+					b.hurt(40,"",0)
+					match key:
+						"护珠": check(b.hp==base-20,key)
+						"琥甲": check(b.hp==base-28,key)
+						"蜕尾": check(b.cooldown.dash==0 and b.mp==8,key)
+						"浮冰": check(b.cooldown.call==3,key)
+				"拾贝","桃香","封砂","灶心":
+					b.mp=0
+					b.hp=10
+					b.basic_hit(f,2 if key=="拾贝" else 3,82,false,1)
+					match key:
+						"拾贝": check(b.mp==16,key)
+						"桃香": check(b.hp>10,key)
+						"封砂": check(f.get("bind",0)==1.2,key)
+						"灶心": check(f.hp==875,key)
+				"深潜","逐日":
+					b.act("dash",1)
+					b.hurt(10)
+					check(b.grace==2 if key=="深潜" else b.style.tempo==5,key)
+				"灯信","蜂拥":
+					b.adopt(b.individual(0))
+					b.mp=0
+					b.act("call",1)
+					check(b.mp>=25 if key=="灯信" else b.style.tempo==4,key)
+				"星芒":
+					b.frenzy=1
+					b.strike(f,100,false)
+					check(f.hp==837,key)
+				"长明":
+					b.energy=100
+					b.act("call",1)
+					check(b.frenzy==7,key)
+				"追沙":
+					b.cooldown.flare=2
+					b.act("dash",1)
+					check(b.cooldown.flare==1,key)
+				"采蜜":
+					b.cooldown.call=5
+					b.strike(f,2000,true)
+					check(b.cooldown.call==2,key)
+				"花期":
+					b.cooldown.call=5
+					b.spawn()
+					check(b.cooldown.call==0,key)
+				"扬帆","冰心","天枢":
+					b.cooldown.call=5
+					u.move=11
+					b.act("flare",1)
+					var s=b.shots[0]
+					s.element=element
+					b.skill_hit(s,f)
+					match key:
+						"扬帆": check(b.energy==9,key)
+						"冰心": check(f.hp==1000-roundi(s.power*1.35),key)
+						"天枢": check(b.cooldown.call==0,key)
 				"新芽","夜行","花雨","春神","莲心":
 					b.hp=10
 					if key=="春神":
@@ -208,7 +269,7 @@ func talents():
 						"鸣雷": check(b.energy==18,key)
 						"甲壳": check(f.hp==913,key)
 						_: check(false,key+" untested")
-	check(seen.size()==60,"all talents")
+	check(seen.size()==80,"all talents")
 
 func swapped_projectile():
 	var b=Battle.new()
@@ -385,5 +446,5 @@ func run():
 	check(b.display_name(b.primary())=="焰灵","clear nickname")
 	g.queue_free()
 	await process_frame
-	print("FUSION FAILED" if failed else "60 TALENTS AND FUSION PASS")
+	print("FUSION FAILED" if failed else "80 TALENTS AND FUSION PASS")
 	quit(int(failed))

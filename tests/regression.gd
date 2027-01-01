@@ -141,7 +141,7 @@ func run():
 		player.team.clear()
 		player.adopt(player.individual(3))
 		player.adopt(player.individual(0))
-		for map in 6:
+		for map in player.CHAPTERS.size():
 			player.stage = map
 			player.begin()
 			for frame in 7200:
@@ -166,11 +166,11 @@ func run():
 				if target and absf(dx)<170 and target.flying and player.jumps==0:
 					player.act("leap",axis)
 				player.tick(dt,axis,true)
-			print("width ",width," map ",map+1," time ",snappedf(player.now,.1)," hp ",player.hp," coins ",player.coins," wave ",player.wave+1)
+			print("width ",width," map ",map+1," time ",snappedf(player.now,.1)," lv ",player.level," hp ",player.hp," coins ",player.coins," wave ",player.wave+1)
 			check(player.ended and player.hp>0 and player.wave==2,"full stage "+str(map))
 			check(player.completed(map),"completion unlocks trial")
 			for slot in 3:
-				var idx=player.materials(map)[slot]
+				var idx=player.materials(player.gear_region(map))[slot]
 				if idx>=0:
 					player.equip(0,idx)
 			check(player.pills<=map+1 and player.gain>0 and player.level>=map*2+3,"natural progression")
@@ -501,7 +501,7 @@ func ranged_attacks():
 		b.act("claw",0)
 		for i in 22:
 			b.tick(1.0/60,0,false)
-		check(near.lift>0 and far.hp==1000,"ranged launcher "+b.NAMES[k])
+		check(near.lift>0 and (far.hp<1000 if k==32 else far.hp==1000),"ranged launcher "+b.NAMES[k])
 		b.begin()
 		advance(b)
 		b.foes.resize(1)
@@ -573,7 +573,7 @@ func progression_and_luck():
 	check(b.MAX_LEVEL==99,"level cap")
 	b.add_xp(b.primary(),1000000)
 	check(b.level==99 and b.primary().xp==0,"overflow at 99")
-	for i in 6:
+	for i in b.CHAPTERS.size():
 		b.stage=i
 		check(b.RECOMMENDED[i]==Vector2i(i*5+1,i*5+5),"five-level bands")
 		b.begin()
@@ -584,8 +584,8 @@ func progression_and_luck():
 				check(f.unit.lv>=i*5+1 and f.unit.lv<=i*5+5,"enemy level within chapter")
 		check(not b.completed(i),"trial locked")
 		var expected=b.export_data()
-		expected.unlocked=mini(i+1,5)
-		expected.cleared=i==5
+		expected.unlocked=mini(i+1,b.CHAPTERS.size()-1)
+		expected.cleared=i==b.CHAPTERS.size()-1
 		expected.wins=i+1
 		b.complete()
 		check(b.completed(i) and b.export_data()==expected and b.haul.is_empty(),"first clear grants no items")

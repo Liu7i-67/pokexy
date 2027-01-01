@@ -172,6 +172,12 @@ for k,el in enumerate('木火金风水木冰冰雷土',30):
     crest=[sprout,flame,metal,feather,wave,flower,crystal('@s4'),ice,bolt,rock][k-30]
     add('move'+str(k),frame(turn(at(0,-48,gem(0,0,W,.55)),3)+at(0,0,crest,.72),i))
 
+for k,el in enumerate('水水火火木金金风冰雷',40):
+    symbol,i=elements[el]
+    crest=[oval(0,0,41,41,'@s4')+gem(0,0,W,1.2),wave,flame,feather,flower,
+           crystal(G),weapon(G),gust,ice,bolt][k-40]
+    add('move'+str(k),frame(turn(at(0,-48,gem(0,0,G,.6)),6)+at(0,0,crest,.67),i))
+
 if __name__=='__main__':
     n=10
     rows=(len(icons)+n-1)//n
