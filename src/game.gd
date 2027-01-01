@@ -684,6 +684,21 @@ func enemy(f,shake):
 	var tint=Color(1.8,1.35,1.35) if f.hurt>.11 else (Color("83d7ff") if b.slow>0 and not b.armored(f) else Color.WHITE)
 	pose(f.kind,pos,h,f.dir,frame,tint)
 	SpellFX.status(self,f,b.foe_center(f)+shake)
+	var status=""
+	var color=GOLD
+	if f.get("wick",0)>0:
+		status="灯火 ×%d"%f.wick
+		color=Color("ffad69")
+	elif f.get("seeded",false):
+		status="花种"
+		color=Color("adff94")
+	elif f.get("sand_timer",0)>0:
+		status="漏沙"
+	elif f.get("roots",0)>0:
+		status="芽 %d/3"%f.roots
+		color=Color("adff94")
+	if status!="":
+		label(status,pos+Vector2(0,35),20,color,4)
 	if b.armored(f):
 		var center=pos-Vector2(0,h*.47)
 		draw_arc(center,h*.48,-PI*.5,-PI*.5+TAU*f.armor/b.POISE_TIME,52,GOLD,5,true)
@@ -856,6 +871,17 @@ func draw_effect(fx):
 		"cast": SpellFX.seal(self,pos,fx.data,t)
 		"arc": SpellFX.arc_bolt(self,pos,pos+fx.data,t)
 		"impact": SpellFX.impact(self,pos,fx.data,t)
+		"style":
+			var color=Color(b.COLORS[fx.data],fade)
+			var at=Vector2(clampf(b.hero.x,110,W-110),maxf(170,b.hero.y-230)-22*t)
+			label(b.Styles.STYLES[fx.data][0],at,int(30+11*pow(1-t,4)),color,6,Color(INK,fade))
+		"ring":
+			var radius=minf(fx.angle,450)*(1-pow(1-t,3))
+			var color=Color(b.COLORS[fx.data],1-t)
+			draw_arc(pos,radius,0,TAU,64,color,8,true)
+			for i in 12:
+				var dir=Vector2.RIGHT.rotated(i*TAU/12+t*.6)
+				draw_line(pos+dir*radius*.68,pos+dir*radius,color,4,true)
 		"nova":
 			var r=35+140*(1-pow(1-t,3))
 			disk(pos,r,Color(1,.26,.05,.19*(1-t)),Color("ff9132",1-t),11)
@@ -956,6 +982,10 @@ func hud():
 		portrait_at(b.partner,area.position+Vector2(37,36),65)
 		label("换位  Q",area.position+Vector2(131,25),23,GOLD,2)
 		label(b.display_name(b.team[b.assist])+" Lv.%d"%b.team[b.assist].lv,area.position+Vector2(131,51),15,PAPER,1)
+	if b.style.get("tempo",0)>0:
+		label("齐鸣  %.1fs"%b.style.tempo,Vector2(inset+122,351),22,Color("adff94"),4)
+	elif b.primary().kind==9:
+		label("天雷  %d/3"%b.style.charges.get(b.leader,0),Vector2(inset+122,351),22,Color("d4abff"),4)
 	if b.combo>0 and b.chain>=2:
 		transform(Vector2(inset+124,271 if b.assist>=0 else 242),-.11)
 		var punch=1.0+.2*clampf((b.combo-1.64)/.16,0,1)

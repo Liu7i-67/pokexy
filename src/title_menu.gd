@@ -5,6 +5,7 @@ const OPTIONS=["continue","new_game","update","history"]
 const AUTHOR_URL="https://b23.tv/F81lkVx"
 # Beijing time. Use the APK build time for builds without a GitHub release.
 const HISTORY=[
+	["0.17.0","2027-01-01 10:08","新增 20 种灵兽战法、战力和装备评分。图纸仅在虚空掉落，每件装备最多三个词条。"],
 	["0.16.0","2027-01-01 02:26","新增战技升级、契约令合成、行记分页与存档时长。每只敌人最多掉一件。"],
 	["0.15.0","2027-01-01 01:58","重做 40 项天赋，开放融灵台与昵称。调整掉落、抽奖和升阶入口。"],
 	["0.14.0","2027-01-01 01:25","开放五阶锻造和装备词条，六岛增加援军，连击会触发敌人霸体。"],

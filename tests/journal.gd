@@ -56,11 +56,10 @@ func loot():
 				check(d.count==1,"one ore")
 		print("boss=",boss," hits=",hits," tokens=",ranks," plans=",plans)
 		check(absf(hits/100000.0-(.45 if boss else .20))<.006,"first roll")
-		check(seen.size()==(9 if boss else 7) and seen.has("essence")==boss,"loot pool")
+		check(seen.size()==(8 if boss else 6) and seen.has("essence")==boss,"loot pool")
 		for i in 4:
 			check(ranks[i]>ranks[i+1],"rarer tokens")
-			if i>0:
-				check(plans[i]>plans[i+1],"rarer plans")
+		check(not seen.has("plan"),"no plans in field or boss loot")
 	u.size=1
 	check(b.drops(u,true)==[{"type":"mark","unit":u}],"special form reserves only slot")
 	b.begin()
@@ -159,10 +158,11 @@ func run():
 			await frame("help"+str(i))
 			check(g.page==p,"next")
 		check(not g.buttons.has("later_page"),"stop at last page")
-		if g.page>0:
+		for p in range(g.page-1,-1,-1):
 			tap("earlier")
 			await frame()
-			check(g.page==0,"previous")
+			check(g.page==p,"previous")
+		check(not g.buttons.has("earlier"),"stop at first page")
 	tap("back")
 	g.action("dex")
 	await frame("dex")

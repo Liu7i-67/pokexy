@@ -11,6 +11,12 @@ func path(number:int) -> String:
 
 const Battle=preload("res://src/battle.gd")
 
+func valid_perks(item):
+	if item.has("perk"):
+		return not item.has("perks") and item.perk is int and item.perk in range(Journey.PERKS.size())
+	var perks=item.get("perks",[])
+	return perks is Array and perks.size()<=Journey.PERK_CAP and perks.all(func(id): return id is int and id in range(Journey.PERKS.size()))
+
 func valid_run(run):
 	if not run is Dictionary or not run.has_all(Battle.VOID_KEYS) or not run.has_all(["width","foes","shots","traps"]):
 		return false
@@ -18,8 +24,16 @@ func valid_run(run):
 		return false
 	if not (run.width is float or run.width is int) or run.width<=0 or not run.hp is int or run.hp<1:
 		return false
+	if run.has("style"):
+		var style=run.style
+		if not style is Dictionary or not style.get("rammed") is Array or not style.get("charges") is Dictionary:
+			return false
+		if not style.get("dive") is bool or not (style.get("tempo") is float or style.get("tempo") is int):
+			return false
 	var r=run.rift
 	if not r is Dictionary or not r.has_all(["choices","cards","lost","items","dust","new_team"]):
+		return false
+	if not r.get("plans",0) is int or r.get("plans",0)<0:
 		return false
 	if not r.cards is Array or r.cards.size() not in [7,Battle.CARDS.size()] or not r.choices is Array:
 		return false
@@ -31,7 +45,9 @@ func valid_run(run):
 			return false
 	match run.phase:
 		Battle.Phase.CHOICE:
-			if not r.get("prize") is Dictionary or not r.prize.has_all(["id","affixes","value","void","owner"]) or not r.has("drop"):
+			if not r.has("drop") or r.get("plan",0) not in range(5):
+				return false
+			if r.has("prize") and (not r.prize is Dictionary or not r.prize.has_all(["id","affixes","value","void","owner"]) or not valid_perks(r.prize)):
 				return false
 			return r.choices.size()==2 and r.choices.all(func(i): return i in range(r.cards.size()))
 		Battle.Phase.GATE:
@@ -84,7 +100,7 @@ func readable(data:Dictionary) -> bool:
 			return false
 		if item.get("grade",0) not in range(5) or not item.get("locked",false) is bool:
 			return false
-		if item.has("perk") and item.perk not in range(Journey.PERKS.size()):
+		if not valid_perks(item) or not item.get("inscribed",false) is bool:
 			return false
 		if item.has("void") and (item.id not in [20,21,22] or not item.has("affixes")):
 			return false

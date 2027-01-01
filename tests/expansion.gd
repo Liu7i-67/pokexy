@@ -34,10 +34,11 @@ func grades():
 	b.plans=[0,1,1,1,1]
 	check(not b.upgrade_item(idx,1) and b.plans[1]==1,"no partial charge")
 	b.ore=70
+	var original=item.perks.duplicate()
 	for grade in range(1,5):
 		var attack=b.stats(b.primary())[3]
 		check(b.upgrade_item(idx,grade) and b.stats(b.primary())[3]>attack,"upgrade worn attack")
-		check(item.perk in range(2*grade-2,2*grade+2) and b.plans[grade]==0,"perk pool and cost")
+		check(item.perks==original and b.plans[grade]==1,"smithing preserves inscriptions and plans")
 		check(not b.upgrade_item(idx,grade) and item.value<=b.gear_cap(item),"no repeat or overflow")
 	check(b.ore==0 and item.grade==4 and b.primary().worn[0]==idx,"resources and owner")
 	b.equip(0,idx)
@@ -47,7 +48,7 @@ func grades():
 	var copy=Battle.new()
 	copy.restore(data.duplicate(true))
 	check(copy.export_data()==data,"grade roundtrip")
-	data.gear[0].perk=100
+	data.gear[0].perks=[100]
 	check(not g.saves.readable(data),"reject invalid perk")
 	var found={}
 	for n in 20000:
@@ -56,7 +57,7 @@ func grades():
 				check(d.item.grade==0,"only common drops")
 			if d.type=="plan":
 				found[d.rank]=true
-	check(found.size()==4,"all four plans drop")
+	check(found.is_empty(),"plans excluded from islands")
 	for n in 50:
 		check(b.roll_void_item(n+1).grade==0,"common void reward")
 
@@ -85,11 +86,11 @@ func combat():
 	check(not b.armored(f) and before-f.hp>reduced and f.push!=0,"armor expires")
 	var idx=b.give_item(0)
 	b.equip(0,idx)
-	b.gear[idx].perk=0
+	b.gear[idx].perks=[0]
 	b.hp=10
 	b.strike(f,80,false)
 	check(b.hp>10,"life steal")
-	b.gear[idx].perk=6
+	b.gear[idx].perks=[6]
 	b.foes[1].x=f.x
 	b.foes[1].y=f.y
 	b.foes[1].hp=1

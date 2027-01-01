@@ -1,0 +1,171 @@
+extends RefCounted
+## Species techniques are independent of learned moves and the individual talent.
+## Ordered like Journey.KINDS. Secondary damage always uses direct=false.
+const STYLES=[
+	["扎根","普攻三次命中同一目标，缠根并回血"],
+	["夜巡","空中普攻弹射雷电，孤敌承受回击"],
+	["坠岳","空中普攻俯冲，落地按防御震地"],
+	["燃灯","普攻叠三层灯火，战技引爆"],
+	["回澜","第三击回蓝并缩短战技冷却"],
+	["金钟","完美闪避震击全场，延长护盾"],
+	["踏云","空中第三击借力腾空，再获一次跳跃"],
+	["霜径","闪避结束留下冰爆，冻结近敌"],
+	["花种","战技播种，普攻击破花种回血并溅射"],
+	["天雷","每三次普攻命中，引雷劈向全场"],
+	["迸刺","受伤时射出火刺，灼击周围敌人"],
+	["冲阵","闪避冲撞沿途敌人，防御越高越痛"],
+	["回旋","第三击命中后，风刃沿来路折返穿敌"],
+	["双剪","同一目标连续吃满三段，追加双斩"],
+	["分露","第三击半蓝以下回蓝，否则耗蓝回血"],
+	["齐鸣","召唤伙伴或爆发后，全队攻速提升"],
+	["碎霜","普攻击碎冰缚，或追击减速敌人"],
+	["开屏","空中普攻向斜下方加射两枚火羽"],
+	["破鼓","普攻击碎霸体，额外积攒战意"],
+	["沙漏","战技命中埋沙，延迟爆裂并减速"]
+]
+
+static func hint(k):
+	return STYLES[k][0]+" · "+STYLES[k][1]
+
+static func flash(b,k,at):
+	var el=b.ELEMENT[k]
+	b.effect(at,"impact",.42,el)
+	# One callout even when a swing hits several enemies.
+	for fx in b.effects:
+		if fx.kind=="style":
+			b.effects.erase(fx)
+			break
+	b.effect(b.hero,"style",.76,k)
+
+static func blast(b,k,at,radius,power,freeze=false):
+	flash(b,k,at)
+	b.effect(at,"ring",.42,b.ELEMENT[k],radius)
+	for f in b.foes:
+		if f.hp<=0 or at.distance_to(b.foe_center(f))>radius:
+			continue
+		b.effect(b.foe_center(f),"impact",.4,b.ELEMENT[k])
+		b.strike(f,power,true,b.ELEMENT[k],false)
+		if freeze:
+			bind(b,f,"冰",1.0)
+
+static func bind(b,f,el,time):
+	if f.hp>0 and not f.boss and not b.armored(f):
+		f.bind=maxf(f.get("bind",0.0),time)
+		f.bound_by=el
+		f.push=0
+
+static func on_basic(b,k,f,step,attack,airborne,direction,source):
+	var at=b.foe_center(f)
+	match k:
+		0:
+			f.roots=f.get("roots",0)+1
+			if f.roots==3:
+				f.roots=0
+				flash(b,k,at)
+				bind(b,f,"木",1.1)
+				b.heal_player(.045*b.max_hp)
+		1:
+			if airborne:
+				var target=f
+				var distance=INF
+				for other in b.foes:
+					if other!=f and other.hp>0 and at.distance_to(b.foe_center(other))<distance:
+						distance=at.distance_to(b.foe_center(other))
+						target=other
+				if target.hp>0:
+					flash(b,k,at)
+					b.effect(at,"arc",.33,b.foe_center(target)-at if target!=f else Vector2(0,-150))
+					b.strike(target,roundi(attack*.65),false,"雷",false)
+		3:
+			f.wick=mini(3,f.get("wick",0)+1)
+		4:
+			if step==3:
+				flash(b,k,at)
+				b.mp=minf(b.max_mp,b.mp+12)
+				b.cooldown.flare=maxf(0,b.cooldown.flare-1.2)
+		6:
+			if step==3 and airborne and source==b.leader and b.jumps>0:
+				b.jumps=1
+				b.vy=-490
+				flash(b,k,b.hero)
+				b.effect(b.hero,"jump",.35)
+		8:
+			if f.get("seeded",false):
+				f.seeded=false
+				blast(b,k,at,205,roundi(attack*.85))
+				b.heal_player(b.max_hp*.06)
+		9:
+			var charges=b.style.charges
+			charges[source]=(charges.get(source,0)+1)%3
+			if charges[source]==0:
+				flash(b,k,at)
+				for other in b.foes:
+					if other.hp>0:
+						b.effect(b.foe_center(other),"arc",.36,Vector2(0,-330))
+						b.strike(other,roundi(attack*.8),true,"雷",false)
+		12:
+			if step==3:
+				flash(b,k,at)
+				b.shots.append({"p":at,"start_x":at.x,
+					"v":Vector2(-915*direction,0),"face":-direction,"hits":[],"life":.95,
+					"element":"风","power":roundi(attack*.85),"good":true,"echo":true,"center":true})
+		13:
+			if step==1 or (f.get("cut",0)==step-1 and b.now<=f.get("cut_until",0)):
+				f.cut=step
+				f.cut_until=b.now+.65
+				if step==3:
+					flash(b,k,at)
+					for i in 2:
+						b.effect(at,"launch",.33,"",1 if i else -1)
+						b.strike(f,roundi(attack*.7),false,"金",false)
+			else:
+				f.cut=0
+		14:
+			if step==3:
+				flash(b,k,at)
+				if b.mp*2<=b.max_mp:
+					b.mp=minf(b.max_mp,b.mp+25)
+				elif b.hp<b.max_hp:
+					b.mp-=10
+					b.heal_player(.08*b.max_hp)
+		16:
+			var frozen=f.get("bind",0)>0 and f.get("bound_by")=="冰"
+			if f.hp>0 and not b.armored(f) and (b.slow>0 or frozen) and b.now>=f.get("shatter_at",0):
+				f.shatter_at=b.now+1.0
+				if frozen:
+					f.bind=0
+				flash(b,k,at)
+				b.strike(f,roundi(attack*1.4),true,"冰",false)
+		18:
+			if b.armored(f):
+				f.armor=0
+				flash(b,k,at)
+				if b.frenzy<=0:
+					b.energy=mini(100,b.energy+18)
+
+static func on_spell(b,s,f):
+	var at=b.foe_center(f)
+	match s.get("kind",-1):
+		3:
+			if f.get("wick",0)>0:
+				var stacks=f.wick
+				f.wick=0
+				blast(b,3,at,180,roundi(s.power*.38*stacks))
+		8:
+			f.seeded=true
+		19:
+			f.sand_timer=.7
+			f.sand_power=roundi(s.power*.9)
+
+static func on_dash(b,from_x,finished):
+	var k=b.primary().kind
+	if k==7 and finished:
+		blast(b,k,b.hero-Vector2(0,70),205,b.attributes[3],true)
+	elif k==11:
+		for f in b.foes:
+			if f.hp<=0 or f.seed in b.style.rammed or absf(f.y-b.hero.y)>155:
+				continue
+			if f.x>=minf(from_x,b.hero.x)-85 and f.x<=maxf(from_x,b.hero.x)+85:
+				b.style.rammed.append(f.seed)
+				flash(b,k,b.foe_center(f))
+				b.strike(f,b.attributes[3]+b.attributes[4],true,"土",false)

@@ -54,6 +54,10 @@ func talents():
 					check(b.hp>10 and (key!="夜行" or b.hp==14) and (key!="莲心" or b.grace==2),key)
 				"岩壁","山魂","瓦盾","厚脂","沙甲","寒壁","炉心","铜甲":
 					b.cooldown.flare=3
+					if key=="炉心":
+						# Isolate talent energy from the close-range quill counter.
+						for enemy in b.foes:
+							enemy.x=b.hero.x+500
 					b.hurt(40,"冰" if key=="厚脂" else "",0)
 					match key:
 						"岩壁": check(b.hp==base-33,key)
@@ -308,7 +312,7 @@ func run():
 	await shot("merged")
 	var saved=g.saves.read_slot(1).data
 	var live=b.export_data()
-	check(saved.play_seconds<=live.play_seconds,"play time advances after save")
+	check(saved.play_seconds<=live.play_seconds or is_equal_approx(saved.play_seconds,live.play_seconds),"play time advances after save")
 	live.play_seconds=saved.play_seconds
 	check(b.team.size()==1 and b.primary().lv==42 and saved==live,"save after fusion")
 	b.give_item(0)

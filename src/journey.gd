@@ -111,15 +111,15 @@ const MOVE_MANA_STEP = 3
 const TOKEN_COST = [20,50,100,200]
 const DROP_CHANCE = [.20,.45]
 # Weights after the drop check. The first island substitutes a pill for thunder crystals.
-const FIELD_WEIGHTS = {"ore":28,"token":25,"stone":18,"mark":12,"gear":9,"plan":5,"fusion":3}
-const BOSS_WEIGHTS = {"gear":20,"stone":18,"pill":14,"ore":12,"mark":10,"essence":10,"plan":7,"fusion":5,"token":4}
+const FIELD_WEIGHTS = {"ore":33,"token":25,"stone":18,"mark":12,"gear":9,"fusion":3}
+const BOSS_WEIGHTS = {"gear":20,"stone":18,"pill":14,"ore":19,"mark":10,"essence":10,"fusion":5,"token":4}
 const TOKEN_WEIGHTS = [650,240,80,25,5]
 const DRAW_COST = 50
 # The menu and the roll share weights out of 100.
 const PRIZES = [
 	{"type":"coin","name":"灵币 ×20","icon":"coin","weight":15},
 	{"type":"fusion","name":"融灵石","icon":"fusion","weight":10},
-	{"type":"plan","name":"锻造图纸","icon":"book","weight":10},
+	{"type":"ore","name":"灵铁","icon":"supply","weight":10},
 	{"type":"pill","name":"经验丹","icon":"pill","weight":17},
 	{"type":"stone","name":"随机技能石","icon":"stone0","weight":14},
 	{"type":"gear","name":"凡阶装备","icon":"gear0","weight":14},
@@ -135,7 +135,7 @@ const VOID_NAMES = ["裂空刃","夜幕甲","星涡佩"]
 var stardust := 0
 var star_ranks := [0,0,0,0,0]
 var void_best := 0
-# A plan upgrades one existing item directly to its named grade.
+const PERK_CAP=3
 const ORE_COST=[0,4,10,20,36]
 const GRADE_POWER=[100,140,195,270,370]
 const PERKS=[
@@ -354,6 +354,8 @@ func restore(data:Dictionary) -> bool:
 			u.luck=rng.randi_range(0,MAX_LUCK)
 			migrated=true
 	for item in gear:
+		if migrate_perks(item):
+			migrated=true
 		if not item.has("grade"):
 			item.grade=0
 			migrated=true
@@ -559,10 +561,10 @@ func span(id):
 
 func roll_item(id):
 	var limits=span(id)
-	var item={"id":id,"value":rng.randi_range(limits[0],limits[1]),"owner":-1,"grade":0}
+	var item={"id":id,"value":rng.randi_range(limits[0],limits[1]),"owner":-1,"grade":0,"perks":[]}
 	roll_extras(item)
 	if rng.randf()<.20:
-		item.perk=rng.randi_range(0,1)
+		item.perks.append(rng.randi_range(0,1))
 	return item
 
 func gear_name(item):
@@ -577,25 +579,79 @@ func gear_cap(item,grade=-1):
 	var base=span(item.id)[1]*(2 if item.has("void") else 1)
 	return roundi(base*GRADE_POWER[item.get("grade",0) if grade<0 else grade]*.01)
 
-func perk_text(item):
-	if not item.has("perk"):
-		return ""
-	var p=PERKS[item.perk]
-	return p[0]+" · "+p[1]
+func migrate_perks(item):
+	if item.has("perks"):
+		return false
+	item.perks=[item.perk] if item.has("perk") else []
+	item.erase("perk")
+	return true
+
+func perk_name(id):
+	return TOKENS[id >> 1]+"·"+PERKS[id][0]
+
+func perk_text(id):
+	return perk_name(id)+"   "+PERKS[id][1]
+
+func can_inscribe(idx:int,rank:int,replace:int=-1) -> bool:
+	if idx<0 or idx>=gear.size() or rank<1 or rank>=plans.size() or plans[rank]<1:
+		return false
+	var item=gear[idx]
+	if item.owner==-2 or item.get("locked",false):
+		return false
+	if item.perks.size()==PERK_CAP:
+		return replace>=0 and replace<PERK_CAP
+	return item.perks.size()<PERK_CAP and replace==-1
+
+func inscribe(idx:int,rank:int,replace:int=-1) -> int:
+	if not can_inscribe(idx,rank,replace):
+		return -1
+	var item=gear[idx]
+	var id=rng.randi_range(0,2*rank+1)
+	if replace<0:
+		item.perks.append(id)
+	else:
+		item.perks[replace]=id
+	item.inscribed=true
+	plans[rank]-=1
+	return id
+
+# Use the same weights for item contributions and the final stat sheet.
+const SCORE_WEIGHTS=[1,2,1,8,6]
+
+func effect_score(item):
+	var score=60 if item.id%4==3 else 0
+	for id in item.perks:
+		score+=20+10*(id >> 1)
+	return score
+
+func gear_score(item):
+	var score=effect_score(item)
+	for i in STAT.size():
+		score+=item_stat(item,i)*SCORE_WEIGHTS[i]
+	return score
+
+func combat_power(u):
+	var sheet=stats(u)
+	var score=2*effective_move(u,u.move)[2]
+	for i in STAT.size():
+		score+=sheet[i]*SCORE_WEIGHTS[i]
+	for idx in u.worn:
+		if idx>=0:
+			score+=effect_score(gear[idx])
+	return score
 
 func can_upgrade(idx,rank):
 	if idx<0 or idx>=gear.size() or rank<1 or rank>=TOKENS.size():
 		return false
 	var item=gear[idx]
-	return item.owner!=-2 and not item.get("locked",false) and rank>item.grade and plans[rank]>0 and ore>=ORE_COST[rank]
+	return item.owner!=-2 and not item.get("locked",false) and rank>item.grade and ore>=ORE_COST[rank]
 
 func upgrade_item(idx,rank):
 	if not can_upgrade(idx,rank):
 		return false
 	var item=gear[idx]
-	plans[rank]-=1
 	ore-=ORE_COST[rank]
-	# Keep the original roll and all spent tempering. Only the combat perk rerolls.
+	# Keep the original roll and all spent tempering. Inscriptions are independent of grade.
 	item.value+=gear_cap(item,rank)-gear_cap(item)
 	if item.id%4!=3:
 		var pool=range(5)
@@ -607,9 +663,6 @@ func upgrade_item(idx,rank):
 			var i=pool.pop_at(rng.randi_range(0,pool.size()-1))
 			item.affixes[i]=rng.randi_range(AFFIX_LOW[i],AFFIX_HIGH[i])+rank*maxi(1,roundi(AFFIX_HIGH[i]*.25))
 	item.grade=rank
-	# Draw from this grade or the previous grade, with a 65% chance of the higher pair.
-	var rarity=rank if rng.randf()<.65 else rank-1
-	item.perk=rarity*2+rng.randi_range(0,1)
 	return true
 
 func roll_plan():
@@ -727,7 +780,7 @@ func materials(region):
 		var best=-1
 		for i in gear.size():
 			var item=gear[i]
-			if item.has("void") or item.grade>0 or item.get("locked",false) or item.id!=region*4+slot or item.owner!=-1:
+			if item.has("void") or item.get("inscribed",false) or item.grade>0 or item.get("locked",false) or item.id!=region*4+slot or item.owner!=-1:
 				continue
 			if best<0 or item.value<gear[best].value or (item.value==gear[best].value and item.affixes.size()<gear[best].affixes.size()):
 				best=i
@@ -783,7 +836,6 @@ func drops(u,boss):
 			"stone": return [{"type":"stone","move":STONE[u.kind]}]
 			"ore": return [{"type":"ore","count":1}]
 			"essence": return [{"type":"essence" if stage>=1 else "pill"}]
-			"plan": return [roll_plan()]
 			"token":
 				var tier=rng.randi_range(1,1000)
 				for i in TOKEN_WEIGHTS.size():
@@ -842,7 +894,7 @@ func roll_prize() -> Dictionary:
 		match prize.type:
 			"coin": return {"type":"coin","count":20}
 			"fusion": return {"type":"fusion"}
-			"plan": return roll_plan()
+			"ore": return {"type":"ore","count":1}
 			"pill": return {"type":"pill"}
 			"stone": return {"type":"stone","move":12+rng.randi_range(0,stones.size()-1)}
 			"gear": return {"type":"gear","item":roll_item(unlocked*4+rng.randi_range(0,2))}

@@ -3,7 +3,15 @@ extends "res://src/journey.gd"
 signal cue(name: String)
 signal settled(won: bool)
 signal intermission
+const Styles=preload("res://src/spirit_styles.gd")
+var style=new_style()
+
+func new_style():
+	return {"charges":{},"rammed":[],"dive":false,"tempo":0.0}
+
 const VOID_LEVEL=30
+const VOID_GEAR_CHANCE=35
+const VOID_PLAN_CHANCE=5
 const CARDS=[
 	["焚星","攻击 +20%","sword"],
 	["金身","防御 +25%","armor"],
@@ -198,6 +206,7 @@ func begin(endless=false,chaos=false):
 		counts.resize(CARDS.size())
 		counts.fill(0)
 		rift={"cards":counts,"choices":[],"dust":0,"items":0,"lost":[],"new_team":false}
+	style=new_style()
 	revived=false
 	hp_carry=0.0
 	ally_start=team[assist].lv if assist>=0 else 0
@@ -267,7 +276,7 @@ func export_data() -> Dictionary:
 	if not pending_run.is_empty():
 		data.run=pending_run.duplicate(true)
 	elif in_void() and not ended:
-		var run={"revived":revived,"width":width,"foes":foes,"traps":traps,"shots":shots}
+		var run={"style":style,"revived":revived,"width":width,"foes":foes,"traps":traps,"shots":shots}
 		for key in VOID_KEYS:
 			run[key]=get(key)
 		data.run=run.duplicate(true)
@@ -279,8 +288,10 @@ func restore(data:Dictionary) -> bool:
 		var r=pending_run.rift
 		while r.cards.size()<CARDS.size():
 			r.cards.append(0)
-		if r.has("prize") and not r.prize.has("grade"):
-			r.prize.grade=0
+		if r.has("prize"):
+			migrate_perks(r.prize)
+			if not r.prize.has("grade"):
+				r.prize.grade=0
 	return super.restore(data)
 
 func resume_run():
@@ -288,6 +299,7 @@ func resume_run():
 		return false
 	var run=pending_run
 	revived=run.get("revived",false)
+	style=run.get("style",new_style())
 	pending_run={}
 	for key in VOID_KEYS:
 		set(key,run[key])
@@ -313,6 +325,7 @@ func swap_roles():
 		return false
 	var life=minf(1.0,(hp+hp_carry)/max_hp)
 	var mana=mp/max_mp
+	style.dive=false
 	var old=leader
 	leader=assist
 	assist=old
@@ -358,6 +371,8 @@ func scale_void_enemy(f):
 	f.stats[3]=roundi(f.stats[3]*(1+.055*wave+.001*wave*wave))
 
 func offer_rewards():
+	if not in_void() or ended or phase!=Phase.FIGHT:
+		return
 	phase=Phase.CHOICE
 	var depth=wave+1
 	var amount=8 if depth%5==0 else 2+floori(depth/5.0)
@@ -374,7 +389,15 @@ func offer_rewards():
 	rift.choices=[]
 	for i in 2:
 		rift.choices.append(pool.pop_at(rng.randi_range(0,pool.size()-1)))
-	rift.prize=roll_void_item(depth)
+	rift.erase("prize")
+	if depth%5==0 and rng.randi_range(1,100)<=VOID_GEAR_CHANCE:
+		rift.prize=roll_void_item(depth)
+	rift.plan=0
+	if rng.randi_range(1,100)<=VOID_PLAN_CHANCE:
+		var drop=roll_plan()
+		collect(drop,false)
+		rift.plan=drop.rank
+		rift.plans=rift.get("plans",0)+1
 	cue.emit("coin")
 	intermission.emit()
 
@@ -382,6 +405,8 @@ func take_reward(index:int):
 	if ended or phase!=Phase.CHOICE or index not in [0,1,2]:
 		return false
 	if index==2:
+		if not rift.has("prize"):
+			return false
 		store_item(rift.prize)
 		rift.items+=1
 	else:
@@ -449,6 +474,7 @@ func patrol():
 	return not (trial or tower or in_void())
 
 func spawn(part=0):
+	style.rammed.clear()
 	pack=part if patrol() else 0
 	phase=Phase.FIGHT
 	ready=false
@@ -585,7 +611,12 @@ func fire_forward(axis,basic):
 	if basic:
 		shots.append({"p":origin,"v":dir*1060,"life":.78,"good":true,"element":ELEMENT[u.kind],
 			"muzzle":basic_tip(u.kind,step,hero,face,166*u.scale),
-			"gift":gift(u),"basic":step,"power":attributes[3],"airborne":jumps>0,"face":face,"start_x":hero.x})
+			"kind":u.kind,"source":leader,"gift":gift(u),"basic":step,"power":attributes[3],"airborne":jumps>0,"face":face,"start_x":hero.x})
+		if u.kind==17 and jumps>0:
+			Styles.flash(self,u.kind,origin)
+			for angle in [.28,.55]:
+				shots.append({"p":origin,"start_x":hero.x,"face":face,"v":dir.rotated(angle*face)*970,
+					"life":.8,"hits":[],"center":false,"good":true,"element":"火","echo":true,"power":roundi(attributes[3]*.65)})
 	else:
 		var move=spell()
 		var key=gift(u)
@@ -595,7 +626,7 @@ func fire_forward(axis,basic):
 		effect(origin,"cast",.33,move[1],face)
 		for angle in ([-.29,0.0,.29] if move[3]=="fan" else [0.0]):
 			shots.append({"p":origin,"v":dir.rotated(angle)*915,"start_x":hero.x,"face":face,
-				"good":true,"gift":key,"hits":[],"life":2.6,"element":move[1],"power":int(move[2]+attributes[3]*.81),
+				"kind":u.kind,"good":true,"gift":key,"hits":[],"life":2.6,"element":move[1],"power":int(move[2]+attributes[3]*.81),
 				"chain_power":chain_power,"center":angle==0.0,"returning":false})
 		special(u)
 	cue.emit("fire")
@@ -607,7 +638,7 @@ func shot_distance(s,f):
 	var ahead=maxf(0,(f.x-s.p.x)*s.face)
 	return Vector2(ahead,f.y-72-s.p.y).length()
 
-func basic_hit(f,hit_step,attack,airborne,direction,element="",key=""):
+func basic_hit(f,hit_step,attack,airborne,direction,element="",key="",kind=-1,source=-1):
 	if f.hp<=0:
 		return
 	if key=="":
@@ -617,6 +648,8 @@ func basic_hit(f,hit_step,attack,airborne,direction,element="",key=""):
 	if key=="轻羽" and airborne:
 		power=roundi(power*1.35)
 	strike(f,roundi(power*1.35) if pursuit else power,hit_step==3 or pursuit,element,true,key,hit_step)
+	if kind>=0:
+		Styles.on_basic(self,kind,f,hit_step,attack,airborne,direction,source)
 	if armored(f):
 		return
 	if f.hp>0 and hit_step==3 and not airborne and not f.boss and not f.flying and f.lift<=0:
@@ -643,6 +676,7 @@ func act(key: String, axis: float):
 		if axis != 0:
 			face = signf(axis)
 		perfect=false
+		style.rammed.clear()
 		dash = 0.18
 		grace = maxf(grace,0.32)
 		cue.emit("slash")
@@ -660,6 +694,9 @@ func act(key: String, axis: float):
 		if primary().kind in RANGED_BASIC:
 			fire_forward(axis,true)
 		else:
+			if primary().kind==2 and jumps>0 and hero.y<FLOOR_Y-40:
+				style.dive=true
+				vy=1120
 			var target=nearest()
 			if target!=null and (axis==0 or absf(target.x-hero.x)<146):
 				face=1 if target.x>=hero.x else -1
@@ -668,7 +705,7 @@ func act(key: String, axis: float):
 			for f in foes:
 				var gap = (f.x-hero.x)*face
 				if gap >= -50 and gap < reach + (64 if f.boss else 0) and absf(f.y-hero.y) < (205 if step == 3 or f.boss else 138):
-					basic_hit(f,step,attributes[3],jumps>0,face)
+					basic_hit(f,step,attributes[3],jumps>0,face,"","",primary().kind,leader)
 		swing_face=face
 		swing_stop=0.0 if primary().kind in RANGED_BASIC else hit_pause
 	elif key == "flare":
@@ -689,6 +726,9 @@ func act(key: String, axis: float):
 			effect(hero-Vector2(0,196),"label",.9,"命中敌人积攒战意")
 			return
 		cue.emit("roar")
+		if primary().kind==15 or partner==15:
+			style.tempo=3.5
+			Styles.flash(self,15,hero)
 		if burst:
 			frenzy=FRENZY_TIME
 			energy=0
@@ -716,8 +756,11 @@ func act(key: String, axis: float):
 			"追云": cooldown.dash*=.5
 	if key=="flare" and in_void():
 		cooldown.flare*=pow(.85,rift.cards[4])
-	if key=="claw" and frenzy>0:
-		cooldown.claw*=.70
+	if key=="claw":
+		if frenzy>0:
+			cooldown.claw*=.70
+		if style.tempo>0:
+			cooldown.claw*=.70
 
 func armored(f):
 	return f.get("armor",0.0)>0
@@ -747,8 +790,8 @@ func register_hit(f):
 func perk_count(id):
 	var n=0
 	for idx in primary().worn:
-		if idx>=0 and gear[idx].get("perk",-1)==id:
-			n+=1
+		if idx>=0:
+			n+=gear[idx].perks.count(id)
 	return n
 
 func heal_player(amount):
@@ -979,6 +1022,9 @@ func hurt(amount:int, elem="", attack=19):
 	if grace>0:
 		if dash>0 and not perfect:
 			perfect=true
+			if primary().kind==5:
+				grace=maxf(grace,1.6)
+				Styles.blast(self,5,hero-Vector2(0,75),width,attributes[3]+attributes[4]*2)
 			match gift(primary()):
 				"暖羽": heal_player(.1*max_hp)
 				"雷震":
@@ -1023,6 +1069,8 @@ func hurt(amount:int, elem="", attack=19):
 		heal_player(.35*max_hp)
 		grace=2.0
 		effect(hero-Vector2(0,212),"label",1.0,"长生 · 花开再世")
+	if hp>0 and primary().kind==10:
+		Styles.blast(self,10,hero-Vector2(0,75),285,attributes[3]+roundi(amount*.5))
 	if hp>0 and key=="铜甲":
 		var target=nearest()
 		if target!=null:
@@ -1049,6 +1097,9 @@ func skill_hit(s,f):
 	var first=s.hits.is_empty()
 	s.hits.append(f.seed)
 	effect(at,"impact",.46,s.element)
+	if s.get("echo",false):
+		strike(f,s.power,true,s.element,false)
+		return
 	var key=s.get("gift",gift(primary()))
 	strike(f,s.power,true,s.element,true,key)
 	if relic(4):
@@ -1090,10 +1141,18 @@ func skill_hit(s,f):
 				f.sword_delay=.34
 				f.sword_power=roundi(s.power*.4)
 				f.sword_gift=key
+	Styles.on_spell(self,s,f)
 
 func update_foe(f: Dictionary, dt: float):
 	f.hurt = maxf(0,f.hurt-dt)
 	f.armor=maxf(0,f.get("armor",0.0)-dt)
+	if f.get("sand_timer",0)>0:
+		f.sand_timer-=dt
+		if f.sand_timer<=0:
+			slow=maxf(slow,1.3)
+			Styles.blast(self,19,foe_center(f),230,f.sand_power)
+			if f.hp<=0:
+				return
 	if f.get("sword_delay",0)>0:
 		f.sword_delay-=dt
 		if f.sword_delay<=0:
@@ -1208,6 +1267,8 @@ func tick(dt: float, axis: float, attacking: bool):
 		now += dt
 	shake = maxf(0,shake-38*dt)
 	grace = maxf(0,grace-dt)
+	var was_dashing=dash>0
+	style.tempo=maxf(0,style.tempo-dt)
 	dash = maxf(0,dash-dt)
 	swing = maxf(0,swing-dt)
 	recoil = maxf(0,recoil-dt)
@@ -1239,8 +1300,15 @@ func tick(dt: float, axis: float, attacking: bool):
 		hero.y = FLOOR_Y
 		vy = 0
 		jumps = 0
+		if style.dive:
+			style.dive=false
+			if phase==Phase.FIGHT:
+				effect(hero,"slam",.4)
+				Styles.blast(self,2,hero-Vector2(0,60),305,attributes[3]+attributes[4]*2)
 	if phase==Phase.FIGHT:
 		hero.x=clampf(hero.x,85,width-85)
+		if was_dashing:
+			Styles.on_dash(self,start_x,dash<=0)
 	else:
 		var dx=hero.x-start_x
 		hero.x=start_x
@@ -1290,14 +1358,14 @@ func tick(dt: float, axis: float, attacking: bool):
 					victim=f
 					closest=distance
 			if victim!=null:
-				basic_hit(victim,s.basic,s.power,s.airborne,s.face,s.element,s.get("gift",""))
+				basic_hit(victim,s.basic,s.power,s.airborne,s.face,s.element,s.get("gift",""),s.get("kind",-1),s.get("source",-1))
 				s.life=0
 		elif s.good:
 			for f in foes:
 				if f.hp>0 and not s.hits.has(f.seed) and shot_distance(s,f) < (140 if f.boss else 96):
 					skill_hit(s,f)
 			# The middle wind blade turns once and can strike each foe again.
-			if s.element=="风" and (s.center or s.get("gift")=="天游") and not s.returning and (s.p.x<=20 or s.p.x>=width-20):
+			if s.element=="风" and not s.get("echo",false) and (s.center or s.get("gift")=="天游") and not s.returning and (s.p.x<=20 or s.p.x>=width-20):
 				s.p.x=clampf(s.p.x,0,width)
 				s.returning=true
 				s.hits.clear()

@@ -33,8 +33,11 @@ func clear_wave(b):
 	b.tick(.016,0,false)
 	check(game.mode=="choices" and b.phase==b.Phase.CHOICE,"one draft per wave")
 	check(not b.withdraw(),"no exit before draft")
-	check(b.rift.prize.value>b.span(b.rift.prize.id)[1],"stronger base")
-	check(b.rift.prize.affixes.size()==3,"three affixes")
+	if b.rift.has("prize"):
+		check((b.wave+1)%5==0 and b.rift.prize.value>b.span(b.rift.prize.id)[1],"guardian gear")
+		check(b.rift.prize.affixes.size()==3,"three affixes")
+	else:
+		check(not b.take_reward(2),"missing gear cannot be selected")
 	var dust=b.stardust
 	b.tick(2,0,true)
 	game.toggle_pause()
@@ -109,16 +112,24 @@ func run():
 	for depth in range(1,11):
 		check(b.foes.all(func(f):return f.unit.lv==30),"level sync at wave "+str(depth))
 		check(b.foes[0].boss==(depth%5==0),"guardian schedule")
+		if depth%5==0:
+			# Deterministic successful gear rolls for the exit and persistence path.
+			b.rng.seed=2
 		clear_wave(b)
 		if depth==1:
-			var prize=b.rift.prize.duplicate(true)
+			var draft=b.rift.duplicate(true)
+			await capture("two_cards")
 			b=reload_slot()
-			check(game.mode=="choices" and b.stardust==2 and b.rift.prize==prize,"reload keeps draft")
+			check(game.mode=="choices" and b.stardust==2 and b.rift==draft,"reload keeps draft")
 			var card=b.rift.choices[0]
 			game.action("choose0")
 			check(b.rift.cards[card]==1 and not b.take_reward(0),"exactly one choice")
 		elif depth%5==0:
 			await capture("draft")
+			if not b.rift.has("prize"):
+				check(false,"expected successful gear roll")
+				quit(1)
+				return
 			check(b.rift.prize.has("rare"),"guaranteed rare")
 			game.action("choose2")
 			check(game.mode=="gate","gate after draft")

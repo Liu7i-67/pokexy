@@ -613,7 +613,7 @@ func progression_and_luck():
 	for i in 30000:
 		for drop in b.drops(b.primary(),false):
 			counts[drop.type]=counts.get(drop.type,0)+1
-	var rates={"mark":.048,"token":.10,"stone":.072,"gear":.036,"fusion":.012,"plan":.020,"ore":.112}
+	var rates={"mark":.048,"token":.10,"stone":.072,"gear":.036,"fusion":.012,"ore":.132}
 	for key in rates:
 		check(absf(counts[key]/30000.0-rates[key])<.006,"max luck "+key)
 	b.assist=2
@@ -635,9 +635,8 @@ func lottery():
 	check(refunds.size()>0 and refunds.all(func(d): return d.count>0 and d.count<b.DRAW_COST),"loss prize")
 	check(loot.size()==1001 and b.coins==refunds.size()*20 and b.haul.is_empty(),"ten draws and exact cost")
 	var total=b.pills+b.gear.size()+refunds.size()+b.fusion_stones
-	for n in b.plans:
-		total+=n
-	check(total>b.pills+b.gear.size()+refunds.size()+b.fusion_stones and b.fusion_stones>0,"plans and fusion stones in lottery")
+	total+=b.ore
+	check(b.ore>0 and b.fusion_stones>0 and b.plans==before.plans,"ore and fusion stones, no plans in lottery")
 	for count in b.stones:
 		total+=count
 	for rank in [2,3,4]:
