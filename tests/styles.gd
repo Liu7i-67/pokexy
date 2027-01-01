@@ -124,7 +124,7 @@ func advance(b,n):
 		b.tick(1.0/60,0,false)
 
 func techniques():
-	for k in 20:
+	for k in Battle.KINDS.size():
 		var b=Battle.new()
 		b.rng.seed=2017
 		b.team[0]=b.individual(k)
@@ -237,6 +237,31 @@ func techniques():
 				f.armor=1
 				b.act("claw",1)
 				ok=not b.armored(f) and b.energy>=18
+			20,21,22,23,25,26,28,29:
+				if k==22:
+					f.state="warn"
+				if k==26:
+					f.flying=true
+				if k==25:
+					other.x=f.x+65
+				var step=3 if k in [21,25,28] else 1
+				b.basic_hit(f,step,30,k==20,1,"","",k,b.leader,450)
+				match k:
+					20: ok=f.get("bind")==1
+					21: ok=b.hp>100
+					22: ok=f.state=="rest" and b.chain==2
+					25: ok=other.hp<10000
+					_: ok=b.chain==2
+			24,27:
+				b.act("flare",1)
+				advance(b,8)
+				if k==24:
+					ok=b.slow>1
+				else:
+					b.mp=0
+					b.act("claw",1)
+					advance(b,5)
+					ok=b.mp>=24 and f.get("lit",true)==false
 		check(ok,b.NAMES[k]+" "+b.Styles.hint(k))
 
 func menus():

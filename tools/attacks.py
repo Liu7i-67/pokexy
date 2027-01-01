@@ -50,6 +50,8 @@ OFFSETS = {
 }
 
 STYLES = {
+    'maple':'wing','tapir':'ram','badger':'cut','swift':'fan','snail':'root',
+    'capbear':'heavy','stoat':'roll','moth':'wing','eel':'pour','mammoth':'heavy',
     'bud':'staff','frost':'staff','warden':'heavy','thunderclaw':'heavy',
     'mantis':'cut','tilehorn':'ram','bell':'ram','emberhog':'roll','sail':'roll',
     'dusk':'wing','volt':'wing','crane':'wing','kite':'wing','fanbird':'fan',

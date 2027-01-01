@@ -819,7 +819,7 @@ func new_species(scene):
 	scene.action("dex")
 	scene.action("next")
 	check(scene.page==1 and scene.kind==10,"new bestiary page")
-	for k in range(10,20):
+	for k in range(10,b.KINDS.size()):
 		var found=false
 		for island in b.WAVES:
 			for group in island:

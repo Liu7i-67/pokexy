@@ -121,7 +121,7 @@ func chaos():
 	check(g.saves.readable(old),"accept previous void save")
 	var copy=Battle.new()
 	copy.restore(old)
-	check(copy.resume_run() and copy.rift.cards.size()==16 and copy.card_count(1)==2,"migrate live run")
+	check(copy.resume_run() and copy.rift.cards.size()==Battle.CARDS.size() and copy.card_count(1)==2,"migrate live run")
 	b.wave=10
 	b.rift.cards[10]=1
 	b.spawn()

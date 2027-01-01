@@ -21,7 +21,17 @@ const STYLES=[
 	["碎霜","普攻击碎冰缚，或追击减速敌人"],
 	["开屏","空中普攻向斜下方加射两枚火羽"],
 	["破鼓","普攻击碎霸体，额外积攒战意"],
-	["沙漏","战技命中埋沙，延迟爆裂并减速"]
+	["沙漏","战技命中埋沙，延迟爆裂并减速"],
+	["落枫","空中普攻击中小怪，缠根一秒"],
+	["温灶","第三击命中回复4%生命"],
+	["凿瓦","普攻打断小怪蓄力并追击"],
+	["飞梭","普攻飞越400距离后追加风伤"],
+	["染池","战技命中令敌群减速1.5秒"],
+	["散孢","地面第三击震伤周围敌人"],
+	["钩虾","普攻追击飞行或浮空目标"],
+	["照夜","战技点灯，普攻收灯回复20法力"],
+	["雷鳍","第三击追加当前法力一半的雷伤"],
+	["踏石","普攻首击追加自身防御等量土伤"]
 ]
 
 static func hint(k):
@@ -54,7 +64,7 @@ static func bind(b,f,el,time):
 		f.bound_by=el
 		f.push=0
 
-static func on_basic(b,k,f,step,attack,airborne,direction,source):
+static func on_basic(b,k,f,step,attack,airborne,direction,source,travel=0.0):
 	var at=b.foe_center(f)
 	match k:
 		0:
@@ -143,6 +153,46 @@ static func on_basic(b,k,f,step,attack,airborne,direction,source):
 				if b.frenzy<=0:
 					b.energy=mini(100,b.energy+18)
 
+		20:
+			if airborne and f.hp>0 and not f.boss and not b.armored(f):
+				flash(b,k,at)
+				bind(b,f,"木",1.0)
+		21:
+			if step==3:
+				flash(b,k,at)
+				b.heal_player(.04*b.max_hp)
+		22:
+			if f.hp>0 and f.state=="warn" and not f.boss and not b.armored(f):
+				f.state="rest"
+				f.timer=.8
+				flash(b,k,at)
+				b.strike(f,attack,false,"金",false)
+		23:
+			if travel>=400 and f.hp>0:
+				flash(b,k,at)
+				b.strike(f,roundi(.65*attack),false,"风",false)
+		25:
+			if step==3 and not airborne:
+				blast(b,k,at,215,roundi(.55*attack))
+		26:
+			if (f.flying or f.lift>0) and f.hp>0:
+				flash(b,k,at)
+				b.strike(f,roundi(.75*attack),false,"冰",false)
+		27:
+			if f.get("lit",false):
+				f.lit=false
+				flash(b,k,at)
+				b.mp=minf(b.max_mp,b.mp+20)
+		28:
+			if step==3 and f.hp>0 and b.mp>=2:
+				flash(b,k,at)
+				b.effect(at,"arc",.33,Vector2(0,-260))
+				b.strike(f,floori(.5*b.mp),false,"雷",false)
+		29:
+			if step==1 and f.hp>0:
+				flash(b,k,at)
+				b.strike(f,b.attributes[4],false,"土",false)
+
 static func on_spell(b,s,f):
 	var at=b.foe_center(f)
 	match s.get("kind",-1):
@@ -153,6 +203,11 @@ static func on_spell(b,s,f):
 				blast(b,3,at,180,roundi(s.power*.38*stacks))
 		8:
 			f.seeded=true
+		24:
+			flash(b,24,at)
+			b.slow=maxf(b.slow,1.5)
+		27:
+			f.lit=true
 		19:
 			f.sand_timer=.7
 			f.sand_power=roundi(s.power*.9)

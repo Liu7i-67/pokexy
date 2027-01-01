@@ -58,7 +58,7 @@ static func draw(g):
 			g.txt("选择同种灵兽，预览继承结果和所需材料",961,639,21,g.MUTED)
 		else:
 			preview(g,u,b.team[g.fusion_partner])
-	g.txt("融灵石来自六岛掉落、抽奖和放生",958,728,21,g.MUTED)
+	g.txt("融灵石来自掉落、抽奖、转化和放生",958,728,21,g.MUTED)
 
 static func preview(g,u,v):
 	var b=g.b

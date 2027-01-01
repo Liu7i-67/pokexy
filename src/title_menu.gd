@@ -5,6 +5,7 @@ const OPTIONS=["continue","new_game","update","history"]
 const AUTHOR_URL="https://b23.tv/F81lkVx"
 # Beijing time. Use the APK build time for builds without a GitHub release.
 const HISTORY=[
+	["0.18.0","2027-01-01 13:03","六岛新增十种灵兽。支持加锁、批量放生、印记转化和删档。虚空新增八张卡与敌人词条。"],
 	["0.17.0","2027-01-01 10:08","新增 20 种灵兽战法、战力和装备评分。图纸仅在虚空掉落，每件装备最多三个词条。"],
 	["0.16.0","2027-01-01 02:26","新增战技升级、契约令合成、行记分页与存档时长。每只敌人最多掉一件。"],
 	["0.15.0","2027-01-01 01:58","重做 40 项天赋，开放融灵台与昵称。调整掉落、抽奖和升阶入口。"],
@@ -31,6 +32,7 @@ var screen="home"
 var slots=[]
 var has_save=false
 var chosen=0
+var delete_from=""
 var focus_key=""
 
 func _ready():
@@ -52,13 +54,15 @@ func home():
 func show_screen(next):
 	screen=next
 	# A second tap on slot four can land on the confirmation button.
-	g.result_delay=0.35 if next=="overwrite" else 0.0
+	g.result_delay=0.35 if next in ["overwrite","delete"] else 0.0
 	focus_key=""
 	g.buttons.clear()
 	g.until=0
 
 func back():
-	if screen=="overwrite":
+	if screen=="delete":
+		show_screen(delete_from)
+	elif screen=="overwrite":
 		show_screen("new_game")
 	elif screen!="home":
 		updates.cancel()
@@ -110,6 +114,17 @@ func action(key):
 		updates.open_link()
 	elif screen=="overwrite" and key=="overwrite":
 		g.start_journey(chosen,true)
+	elif screen=="delete" and key=="delete_yes" and g.result_delay<=0:
+		var removed=g.saves.delete_slot(chosen)
+		home()
+		show_screen(delete_from)
+		g.tell("已删除存档 %d"%chosen if removed else "删除失败，请重试")
+	elif screen in ["continue","new_game"] and key.begins_with("delete_slot"):
+		var number=int(key.trim_prefix("delete_slot"))
+		if number>=1 and number<=slots.size() and not slots[number-1].is_empty():
+			chosen=number
+			delete_from=screen
+			show_screen("delete")
 	elif screen in ["continue","new_game"] and key.begins_with("save"):
 		chosen=int(key.trim_prefix("save"))
 		if chosen<1 or chosen>slots.size():
@@ -129,6 +144,8 @@ func draw():
 		"home": draw_home()
 		"history": draw_history()
 		"continue","new_game": draw_slots()
+		"delete":
+			dialog("删除存档 %d？"%chosen,"该槽位的所有游戏进度将永久删除，无法撤销。","delete_yes","确认删除")
 		"overwrite":
 			dialog("覆盖存档 %d？"%chosen,"原有进度将被清除，无法撤销。","overwrite","确认覆盖")
 		"update":
@@ -228,7 +245,9 @@ func draw_slots():
 		var rect=g.area(x,y,530,141)
 		g.box(rect,g.PLATE if valid else g.DARK,g.COPPER if enabled else g.HAIR,2,19)
 		if enabled:
-			g.buttons["save"+str(i+1)]=rect
+			g.buttons["save"+str(i+1)]=rect if entry.is_empty() else g.area(x,y,438,141)
+		if not entry.is_empty():
+			g.use_button("delete_slot"+str(i+1),"删除",x+444,y+37,77,67,false,true,20)
 		g.txt("存档 %d"%(i+1),x+74,y+(37 if valid else 70),27,g.GOLD if enabled else g.MUTED)
 		g.draw_line(g.pos(x+146,y+28),g.pos(x+146,y+113),g.HAIR,2)
 		if valid:
@@ -236,14 +255,14 @@ func draw_slots():
 			g.txt("游玩时长",x+74,y+74,18,g.MUTED)
 			g.txt(duration(data.get("play_seconds",0)),x+74,y+105,21,g.AQUA)
 			var unit=data.team[data.get("leader",0)] if data.has("team") else {"kind":3,"lv":data.level}
-			g.portrait_at(unit.kind,g.pos(x+211,y+70),86)
-			g.txt("%s   Lv.%d"%[g.b.display_name(unit),unit.lv],x+385,y+35,22)
-			g.txt("虚空 · 第 %d 波"%(data.run.wave+int(data.run.phase!=g.b.Phase.GATE)) if data.has("run") else g.b.CHAPTERS[data.get("stage",0)],x+385,y+72,23,g.AQUA)
-			g.txt(entry.date,x+385,y+106,20,g.MUTED)
+			g.portrait_at(unit.kind,g.pos(x+188,y+70),70)
+			g.txt("%s   Lv.%d"%[g.b.display_name(unit),unit.lv],x+333,y+35,20)
+			g.txt("虚空 · 第 %d 波"%(data.run.wave+int(data.run.phase!=g.b.Phase.GATE)) if data.has("run") else g.b.CHAPTERS[data.get("stage",0)],x+333,y+72,22,g.AQUA)
+			g.txt(entry.date,x+333,y+106,19,g.MUTED)
 		elif entry.is_empty():
 			g.txt("空槽位" if loading else "＋   新建存档",x+336,y+70,27,g.MUTED if loading else g.PAPER)
 		else:
-			g.txt("存档无法读取",x+336,y+70,25,Color("ff9877"))
+			g.txt("存档无法读取",x+295,y+70,25,Color("ff9877"))
 	g.use_button("back","返回",1197,102,85,85)
 
 func dialog(heading,detail,key,accept):
@@ -251,7 +270,7 @@ func dialog(heading,detail,key,accept):
 	g.txt(heading,720,309,36,g.GOLD)
 	g.txt(detail,720,388,27)
 	var single=accept==""
-	var cancel="取消" if screen=="overwrite" or updates.checking else "返回"
+	var cancel="取消" if screen in ["overwrite","delete"] or updates.checking else "返回"
 	var rect=g.area(582 if single else 416,456,276,76)
 	g.menu_button("cancel",cancel,rect)
 	if not single:

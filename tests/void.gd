@@ -29,6 +29,9 @@ func reload_slot():
 func clear_wave(b):
 	for f in b.foes:
 		b.strike(f,999999,false)
+	# Isolate the reward roll from random combat effects on the last kill.
+	if (b.wave+1)%5==0:
+		b.rng.seed=2
 	b.hit_pause=0
 	b.tick(.016,0,false)
 	check(game.mode=="choices" and b.phase==b.Phase.CHOICE,"one draft per wave")
@@ -112,9 +115,6 @@ func run():
 	for depth in range(1,11):
 		check(b.foes.all(func(f):return f.unit.lv==30),"level sync at wave "+str(depth))
 		check(b.foes[0].boss==(depth%5==0),"guardian schedule")
-		if depth%5==0:
-			# Deterministic successful gear rolls for the exit and persistence path.
-			b.rng.seed=2
 		clear_wave(b)
 		if depth==1:
 			var draft=b.rift.duplicate(true)

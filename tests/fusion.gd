@@ -130,6 +130,56 @@ func talents():
 					restored.hurt(9999)
 					check(restored.ended,"no second revive")
 				"蓄露": check(b.cost()==17,key)
+				"叶伞","余温","吞炭","泼墨","菌衣","厚土":
+					b.mp=0
+					b.jumps=1
+					if key=="菌衣":
+						b.hp=roundi(base*.4)
+					var health=b.hp
+					b.hurt(40,"火" if key=="吞炭" else "",0)
+					match key:
+						"叶伞": check(b.hp==health-28,key)
+						"余温": check(b.mp==15,key)
+						"吞炭": check(b.hp==health-20 and b.energy==20,key)
+						"泼墨": check(f.get("bind")==1,key)
+						"菌衣": check(b.hp==health-30,key)
+						"厚土": check(is_equal_approx(b.grace,1.28),key)
+				"燕返":
+					b.act("dash",1)
+					b.hurt(10)
+					check(b.cooldown.dash==0 and b.perfect,key)
+				"墨池","夜灯":
+					b.mp=0
+					b.energy=0
+					b.spawn()
+					check(b.mp==35 if key=="墨池" else b.energy==20,key)
+				"共生","筑堤":
+					b.adopt(b.individual(3))
+					b.hp=5
+					b.act("call",1)
+					check(b.hp>5 if key=="共生" else b.grace==3,key)
+				"凝光":
+					b.act("flare",1)
+					check(b.energy==35,key)
+				"寻宝","探穴":
+					b.cooldown.dash=1
+					b.basic_hit(f,1 if key=="寻宝" else 3,20,false,1)
+					check(b.energy==11 if key=="寻宝" else b.cooldown.dash==0,key)
+				"秋收","破财","穿云","凿冰","蓄电","过载":
+					b.mp=0
+					f.flying=true
+					if key=="秋收":
+						f.hp=10
+					if key=="蓄电":
+						f.kind=4
+					b.strike(f,100,false)
+					match key:
+						"秋收": check(b.mp==34,key)
+						"破财": check(f.hp==840,key)
+						"穿云": check(f.hp==865,key)
+						"凿冰": check(f.hp==880,key)
+						"蓄电": check(b.mp==14,key)
+						"过载": check(f.hp==855,key)
 				_:
 					b.mp=0
 					b.cooldown.call=2
@@ -158,7 +208,7 @@ func talents():
 						"鸣雷": check(b.energy==18,key)
 						"甲壳": check(f.hp==913,key)
 						_: check(false,key+" untested")
-	check(seen.size()==40,"all talents")
+	check(seen.size()==60,"all talents")
 
 func swapped_projectile():
 	var b=Battle.new()
@@ -189,7 +239,8 @@ func fusion():
 	b.fusion_stones=4
 	b.restore(old)
 	check(b.fusion_stones==0 and b.fuse(0,1)==-1 and b.fuse(0,0)==-1,"legacy and invalid inputs")
-	check(b.release_unit(1) and b.fusion_stones==1 and not b.release_unit(0) and b.fusion_stones==1,"release once")
+	var reward=b.stone_yield(b.team[1],true)
+	check(b.release_unit(1) and b.fusion_stones==reward and not b.release_unit(0) and b.fusion_stones==reward,"release once")
 	b.adopt(b.individual(3))
 	for u in b.team:
 		u.size=0
@@ -334,5 +385,5 @@ func run():
 	check(b.display_name(b.primary())=="焰灵","clear nickname")
 	g.queue_free()
 	await process_frame
-	print("FUSION FAILED" if failed else "40 TALENTS AND FUSION PASS")
+	print("FUSION FAILED" if failed else "60 TALENTS AND FUSION PASS")
 	quit(int(failed))

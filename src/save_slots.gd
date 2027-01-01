@@ -35,13 +35,17 @@ func valid_run(run):
 		return false
 	if not r.get("plans",0) is int or r.get("plans",0)<0:
 		return false
-	if not r.cards is Array or r.cards.size() not in [7,Battle.CARDS.size()] or not r.choices is Array:
+	if not r.cards is Array or r.cards.size() not in [7,16,Battle.CARDS.size()] or not r.choices is Array:
 		return false
 	for n in r.cards:
 		if not n is int or n<0:
 			return false
 	for key in ["foes","shots","traps"]:
 		if not run[key] is Array or run[key].any(func(v): return not v is Dictionary):
+			return false
+	for foe in run.foes:
+		var traits=foe.get("traits",[])
+		if not traits is Array or traits.size()>3 or traits.any(func(t): return t not in Battle.VOID_TRAITS or traits.count(t)>1):
 			return false
 	match run.phase:
 		Battle.Phase.CHOICE:
@@ -126,6 +130,8 @@ func readable(data:Dictionary) -> bool:
 			return false
 		if u.kind not in range(Journey.KINDS.size()) or not u.lv is int or not u.get("xp",0) is int:
 			return false
+		if not u.get("locked",false) is bool:
+			return false
 		if not u.get("nickname","") is String or u.get("nickname","").length()>Journey.NICK_LIMIT:
 			return false
 		var levels=u.get("move_levels",{})
@@ -159,6 +165,11 @@ func read_slot(number:int) -> Dictionary:
 		return {"invalid":true}
 	return {"data":data,"quiet":cfg.get_value("game","quiet",false),"legacy":legacy,
 		"date":Time.get_datetime_string_from_unix_time(FileAccess.get_modified_time(file)+Time.get_time_zone_from_system().bias*60,true).left(16)}
+
+func delete_slot(number:int) -> bool:
+	if number<1 or number>COUNT:
+		return false
+	return DirAccess.remove_absolute(ProjectSettings.globalize_path(path(number)))==OK
 
 func backup_legacy(number:int) -> bool:
 	var file=ProjectSettings.globalize_path(path(number))

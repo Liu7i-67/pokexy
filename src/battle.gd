@@ -29,7 +29,16 @@ const CARDS=[
 	["落日","生命低于一半时增伤 35%","rage"],
 	["归潮","完美闪避回复 8% 生命","move16"],
 	["烬火","击杀爆炸，造成 60% 攻击伤害","move3"],
+	["灵海","法力上限 +30%，补足增量","mp"],
+	["疾爪","普攻间隔缩短 12%","claw"],
+	["回响","召唤冷却缩短 15%","team"],
+	["猎王","对守门者增伤 35%","boss"],
+	["凌空","空中普攻增伤 30%","move6"],
+	["战鼓","每波开场增加 15 战意","rage"],
+	["破阵","第三击增伤 40%","sword"],
+	["续燃","爆发延长 1.5 秒","move3"],
 ]
+const VOID_TRAITS=["强体","蛮力","迅足","坚甲","不屈"]
 # Snapshot only gameplay data. Visual effects and input are transient.
 const VOID_KEYS=["rift","wave","hp","mp","phase","hero","face","vy","jumps","dash","grace",
 	"cooldown","energy","frenzy","pulse","perfect","now","kills","best","slow","chain","combo",
@@ -138,7 +147,10 @@ const EMIT=[Vector2(123,-79),Vector2(126,-112),Vector2(148,-73),Vector2(145,-68)
 	Vector2(134,-79),Vector2(155,-112),
 	Vector2(128,-79),Vector2(148,-146),Vector2(126,-82),Vector2(127,-74),
 	Vector2(79,-96),Vector2(104,-161),Vector2(133,-81),Vector2(132,-118),
-	Vector2(144,-102),Vector2(143,-112)]
+	Vector2(144,-102),Vector2(143,-112),
+	Vector2(120,-84),Vector2(139,-125),Vector2(126,-62),Vector2(153,-114),
+	Vector2(128,-73),Vector2(97,-105),Vector2(115,-87),Vector2(107,-168),
+	Vector2(152,-140),Vector2(143,-127)]
 
 func emission(k,feet,direction,height):
 	if k==3:
@@ -148,6 +160,11 @@ func emission(k,feet,direction,height):
 # Visual sockets at contact, by combo step. Gameplay continues to use the
 # horizontal lane in player_emission, even for a banked wing or a raised horn.
 const BASIC_TIPS={
+	"maple":[Vector2(113,-73),Vector2(113,-82),Vector2(125,-84)],
+	"swift":[Vector2(157,-105),Vector2(144,-146),Vector2(167,-111)],
+	"snail":[Vector2(116,-68),Vector2(124,-77),Vector2(137,-65)],
+	"moth":[Vector2(104,-161),Vector2(88,-187),Vector2(115,-152)],
+	"eel":[Vector2(156,-103),Vector2(133,-177),Vector2(152,-106)],
 	"dusk":[Vector2(101,-108),Vector2(123,-135),Vector2(90,-98)],
 	"volt":[Vector2(124,-115),Vector2(136,-126),Vector2(131,-105)],
 	"koi":[Vector2(157,-126),Vector2(143,-177),Vector2(159,-140)],
@@ -190,6 +207,7 @@ func loadout_stats(unit,in_battle):
 		result[3]=roundi(result[3]*(1+.20*rift.cards[0]))
 		result[4]=roundi(result[4]*(1+.25*rift.cards[1]))
 		result[0]=roundi(result[0]*(1+.25*rift.cards[5]))
+		result[1]=roundi(result[1]*(1+.30*rift.cards[16]))
 	return result
 
 func refresh_stats():
@@ -355,12 +373,20 @@ func swap_roles():
 func card_count(i):
 	return rift.cards[i] if in_void() else 0
 
+func trait_count(depth:int) -> int:
+	return clampi(floori((depth-1)/5.0),0,3)
+
+func roll_traits(depth:int) -> Array:
+	var pool=VOID_TRAITS.duplicate()
+	var traits=[]
+	for i in trait_count(depth):
+		traits.append(pool.pop_at(rng.randi_range(0,pool.size()-1)))
+	return traits
+
 func void_pressure(depth):
 	var guard="守门者 · " if depth%5==0 else ""
-	if depth>=11:
-		return guard+"连环落雷 · 敌人加速"
 	if depth>=6:
-		return guard+"落雷 · 敌人加速"
+		return guard+("连环落雷" if depth>=11 else "落雷")+" · 加速 · %d 词条"%trait_count(depth)
 	return "守门者" if depth==5 else "敌人逐波强化"
 
 func scale_void_enemy(f):
@@ -369,6 +395,12 @@ func scale_void_enemy(f):
 	var base=3.4 if f.boss else (.82 if f.flying else 1.18)
 	f.max=roundi(f.stats[0]*base*(1+.085*wave+.002*wave*wave))
 	f.stats[3]=roundi(f.stats[3]*(1+.055*wave+.001*wave*wave))
+	# Derive from fresh stats on swaps. Only spawning rolls traits.
+	for affix in f.get("traits",[]):
+		match affix:
+			"强体": f.max=roundi(f.max*1.25)
+			"蛮力": f.stats[3]=roundi(f.stats[3]*1.3)
+			"迅足": f.stats[2]=roundi(f.stats[2]*1.35)
 
 func offer_rewards():
 	if not in_void() or ended or phase!=Phase.FIGHT:
@@ -383,7 +415,7 @@ func offer_rewards():
 	var pool=range(CARDS.size())
 	if hp==max_hp:
 		pool.erase(2)
-	for i in [4,7,8,9,10,11,14]:
+	for i in [4,7,8,9,10,11,14,17,18,21,23]:
 		if card_count(i)>=(5 if i!=10 else 3):
 			pool.erase(i)
 	rift.choices=[]
@@ -413,7 +445,9 @@ func take_reward(index:int):
 		var card=rift.choices[index]
 		rift.cards[card]+=1
 		var old_max=max_hp
+		var old_mana=max_mp
 		refresh_stats()
+		mp=minf(max_mp,mp+max_mp-old_mana)
 		hp=mini(max_hp,hp+max_hp-old_max+(roundi(.40*max_hp) if card==2 else 0))
 	rift.choices.clear()
 	rift.erase("prize")
@@ -475,11 +509,14 @@ func patrol():
 
 func spawn(part=0):
 	style.rammed.clear()
+	energy=mini(100,energy+15*card_count(21))
 	pack=part if patrol() else 0
 	phase=Phase.FIGHT
 	ready=false
 	grace=maxf(grace,(2.0 if relic(2) else 1.15)+card_count(10))
 	match gift(primary()):
+		"墨池": mp=minf(max_mp,mp+35)
+		"夜灯": energy=mini(100,energy+20)
 		"春神": heal_player(.15*max_hp)
 		"金身": grace+=3
 	var types: Array = endless_wave() if tower or in_void() else WAVES[stage][wave]
@@ -518,6 +555,7 @@ func spawn(part=0):
 			"timer":.88+j*.38,"state":"walk","dir":1.0 if x<hero.x else -1.0,"hurt":0.0,"seed":j*2.1,"turn":0,"push":0.0,
 			"lift":0.0,"air_v":0.0,"release":0.0,"charged":false,"unit":u,"boss":boss,"flying":flying,"ranged":kind in RANGED_BASIC or kind in [3,7]}
 		if in_void():
+			foe.traits=roll_traits(wave+1)
 			scale_void_enemy(foe)
 		else:
 			foe.stats=stats(u,false)
@@ -638,18 +676,20 @@ func shot_distance(s,f):
 	var ahead=maxf(0,(f.x-s.p.x)*s.face)
 	return Vector2(ahead,f.y-72-s.p.y).length()
 
-func basic_hit(f,hit_step,attack,airborne,direction,element="",key="",kind=-1,source=-1):
+func basic_hit(f,hit_step,attack,airborne,direction,element="",key="",kind=-1,source=-1,distance=0.0):
 	if f.hp<=0:
 		return
 	if key=="":
 		key=gift(primary())
 	var pursuit=airborne and (f.lift>0 or f.flying)
 	var power=[0,1,5,18][hit_step]+attack
+	if airborne:
+		power=roundi(power*(1+.30*card_count(20)))
 	if key=="轻羽" and airborne:
 		power=roundi(power*1.35)
 	strike(f,roundi(power*1.35) if pursuit else power,hit_step==3 or pursuit,element,true,key,hit_step)
 	if kind>=0:
-		Styles.on_basic(self,kind,f,hit_step,attack,airborne,direction,source)
+		Styles.on_basic(self,kind,f,hit_step,attack,airborne,direction,source,distance)
 	if armored(f):
 		return
 	if f.hp>0 and hit_step==3 and not airborne and not f.boss and not f.flying and f.lift<=0:
@@ -713,6 +753,9 @@ func act(key: String, axis: float):
 			effect(hero-Vector2(0,198),"label",0.65,"灵力不足")
 			return
 		match gift(primary()):
+			"凝光":
+				if mp>=max_mp:
+					energy=mini(100,energy+35)
 			"花雨": heal_player(max_hp*.05)
 			"莲心":
 				if mp>=max_mp:
@@ -730,7 +773,7 @@ func act(key: String, axis: float):
 			style.tempo=3.5
 			Styles.flash(self,15,hero)
 		if burst:
-			frenzy=FRENZY_TIME
+			frenzy=FRENZY_TIME+1.5*card_count(23)
 			energy=0
 			grace=maxf(grace,1.15)
 			if partner<0:
@@ -738,6 +781,9 @@ func act(key: String, axis: float):
 		if partner>=0:
 			effect(hero-Vector2(0,184),"ally",.95,partner,face)
 			special(team[assist],true)
+			match gift(primary()):
+				"共生": heal_player(.12*max_hp)
+				"筑堤": grace=maxf(grace,3.0)
 		if burst and partner>=0:
 			var first=spell()[1]
 			var second=effective_move(team[assist],team[assist].move)[1]
@@ -756,7 +802,10 @@ func act(key: String, axis: float):
 			"追云": cooldown.dash*=.5
 	if key=="flare" and in_void():
 		cooldown.flare*=pow(.85,rift.cards[4])
+	if key=="call":
+		cooldown.call*=pow(.85,card_count(18))
 	if key=="claw":
+		cooldown.claw*=pow(.88,card_count(17))
 		if frenzy>0:
 			cooldown.claw*=.70
 		if style.tempo>0:
@@ -773,7 +822,7 @@ func register_hit(f):
 	while not f.hits.is_empty() and now-f.hits.front()>1.6:
 		f.hits.pop_front()
 	f.hits.append(now)
-	if f.hits.size()<POISE_HITS:
+	if f.hits.size()<POISE_HITS-int("不屈" in f.get("traits",[])):
 		return
 	f.hits.clear()
 	f.armor=POISE_TIME
@@ -834,6 +883,18 @@ func on_talent_hit(key,f,pos,dealt,mult,hit_step):
 		"新芽":
 			if f.hp<=0:
 				heal_player(.06*max_hp)
+		"秋收":
+			if f.hp<=0:
+				mp=minf(max_mp,mp+30)
+		"寻宝":
+			if hit_step==1 and frenzy<=0:
+				energy=mini(100,energy+6)
+		"探穴":
+			if hit_step==3:
+				cooldown.dash=0
+		"蓄电":
+			if mult>1:
+				mp=minf(max_mp,mp+10)
 		"夜行": heal_player(.08*dealt)
 		"泉涌": mp=minf(max_mp,mp+4)
 		"鸣雷":
@@ -871,8 +932,24 @@ func strike(f: Dictionary, amount: int, strong: bool, elem="",direct=true,key=""
 	var controlled=f.get("bind",0)>0 or (slow>0 and not armored(f))
 	amount=maxi(1,roundi((amount*(1.25 if frenzy>0 else 1.0)-defense)*mult))
 	register_hit(f)
-	var power=1.0
+	var power=.85 if "坚甲" in f.get("traits",[]) else 1.0
+	if f.boss:
+		power*=1+.35*card_count(19)
+	if hit_step==3:
+		power*=1+.40*card_count(22)
 	match key:
+		"破财":
+			if f.hp==f.max:
+				power*=1.6
+		"穿云":
+			if f.flying or f.lift>0:
+				power*=1.35
+		"凿冰":
+			if elem=="冰":
+				power*=1.2
+		"过载":
+			if mp*10<max_mp*3:
+				power*=1.45
 		"余烬","心火":
 			if elem=="火":
 				power*=1.18 if key=="余烬" else 1.25
@@ -1026,6 +1103,7 @@ func hurt(amount:int, elem="", attack=19):
 				grace=maxf(grace,1.6)
 				Styles.blast(self,5,hero-Vector2(0,75),width,attributes[3]+attributes[4]*2)
 			match gift(primary()):
+				"燕返": cooldown.dash=0
 				"暖羽": heal_player(.1*max_hp)
 				"雷震":
 					cooldown.call=0
@@ -1045,6 +1123,22 @@ func hurt(amount:int, elem="", attack=19):
 	amount=maxi(2,roundi((amount+difficulty*2+attack*.25-attributes[4]*.5)*mult*(1.33 if trial else 1.0)))
 	var key=gift(primary())
 	match key:
+		"叶伞":
+			if jumps>0:
+				amount=ceili(amount*.7)
+		"余温": mp=minf(max_mp,mp+15)
+		"吞炭":
+			if elem=="火":
+				amount=ceili(amount*.5)
+				energy=mini(100,energy+20)
+		"泼墨":
+			for f in foes:
+				if hero.distance_to(foe_center(f))<=300:
+					Styles.bind(self,f,"木",1.0)
+		"菌衣":
+			if hp*2<max_hp:
+				amount=ceili(amount*.75)
+		"厚土": grace+=.5
 		"岩壁": amount=roundi(amount*.82)
 		"山魂":
 			var absorbed=mini(floori(mp),floori(amount*.5))
@@ -1358,7 +1452,7 @@ func tick(dt: float, axis: float, attacking: bool):
 					victim=f
 					closest=distance
 			if victim!=null:
-				basic_hit(victim,s.basic,s.power,s.airborne,s.face,s.element,s.get("gift",""),s.get("kind",-1),s.get("source",-1))
+				basic_hit(victim,s.basic,s.power,s.airborne,s.face,s.element,s.get("gift",""),s.get("kind",-1),s.get("source",-1),absf(victim.x-s.start_x))
 				s.life=0
 		elif s.good:
 			for f in foes:

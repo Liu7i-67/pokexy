@@ -443,6 +443,8 @@ func _draw():
 	for f in b.foes:
 		enemy(f,shake)
 	player(shake)
+	if b.in_void() and b.wave>=5:
+		draw_void_traits(shake)
 	draw_loot()
 	for s in b.shots:
 		var point: Vector2 = s.p
@@ -692,6 +694,8 @@ func enemy(f,shake):
 	elif f.get("seeded",false):
 		status="花种"
 		color=Color("adff94")
+	elif f.get("lit",false):
+		status="霜灯"
 	elif f.get("sand_timer",0)>0:
 		status="漏沙"
 	elif f.get("roots",0)>0:
@@ -715,6 +719,28 @@ func enemy(f,shake):
 			var x=W/2-228+i*45.6
 			draw_line(Vector2(x,108),Vector2(x,132),Color("2d132e94"),2)
 		label(b.form(f.unit)+b.NAMES[f.kind]+"  ·  "+el,Vector2(W/2,120),22)
+
+func draw_void_traits(shake):
+	var placed=[]
+	for f in b.foes:
+		if f.hp<=0 or f.get("traits",[]).is_empty() or (not f.boss and f.state=="warn"):
+			continue
+		var center=Vector2(W/2,155)
+		if not f.boss:
+			center=Vector2(f.x,f.y-137*f.unit.scale-(60 if b.form(f.unit)!="" else 40))+shake
+			center.x=clampf(center.x,77,W-77)
+		var size_px=Vector2(48*f.traits.size(),24)
+		var rect=Rect2(center-size_px*.5,size_px)
+		# Leave the red warning area clear and stagger labels on clustered enemies.
+		for attempt in placed.size():
+			if not placed.any(func(other): return rect.intersects(other)):
+				break
+			rect.position.y-=26
+		if rect.position.y<134:
+			continue
+		placed.append(rect)
+		box(rect,Color("251633ed"),Color("996247"),1,7)
+		label("·".join(f.traits),rect.get_center(),18,Color("ffd1a1"),0)
 
 func hero_pose() -> int:
 	if b.dash>0:
@@ -813,6 +839,21 @@ func player(shake):
 
 # Wind-up, bend and follow-through relative to a normal-size player's feet.
 const TRAILS={
+	"tapir":[[Vector2(54,-39),Vector2(128,-83),Vector2(106,-114)],
+		[Vector2(80,-129),Vector2(139,-86),Vector2(97,-20)],
+		[Vector2(52,-24),Vector2(150,-103),Vector2(92,-157)]],
+	"badger":[[Vector2(55,-72),Vector2(133,-58),Vector2(120,-29)],
+		[Vector2(63,-125),Vector2(145,-49),Vector2(81,-11)],
+		[Vector2(58,-22),Vector2(148,-76),Vector2(81,-129)]],
+	"capbear":[[Vector2(41,-26),Vector2(106,-46),Vector2(120,-64)],
+		[Vector2(53,-128),Vector2(128,-73),Vector2(91,-9)],
+		[Vector2(77,-23),Vector2(140,-92),Vector2(54,-134)]],
+	"stoat":[[Vector2(55,-17),Vector2(110,-48),Vector2(98,-87)],
+		[Vector2(31,-142),Vector2(143,-78),Vector2(93,-33)],
+		[Vector2(45,-26),Vector2(148,-131),Vector2(25,-154)]],
+	"mammoth":[[Vector2(68,-40),Vector2(145,-79),Vector2(104,-116)],
+		[Vector2(86,-144),Vector2(160,-63),Vector2(76,-17)],
+		[Vector2(55,-23),Vector2(153,-112),Vector2(73,-158)]],
 	"ember":[[Vector2(79,-172),Vector2(221,-86),Vector2(163,-22)],
 		[Vector2(125,-56),Vector2(206,-58),Vector2(225,-59)],
 		[Vector2(116,-15),Vector2(246,-65),Vector2(131,-187)]],

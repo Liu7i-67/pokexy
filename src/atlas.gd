@@ -145,7 +145,7 @@ func _input(event):
 		if event.pressed and not event.echo:
 			title_menu.key_pressed(event.keycode)
 		return
-	if mode in ["gear","marks","fusion","base_pick"] and event is InputEventMouseButton and event.pressed:
+	if mode in ["gear","marks","fusion","base_pick","team","release_list","dex"] and event is InputEventMouseButton and event.pressed:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			var key="prev" if event.button_index==MOUSE_BUTTON_WHEEL_UP else "next"
 			if buttons.has(key):
@@ -276,10 +276,20 @@ func draw_screen():
 			name_input.position=pos(440,120)+Vector2(0,offset_y)
 			use_button("cancel_dialog","取消",439,253,260,68)
 			use_button("rename_yes","保存昵称",741,253,260,68,true)
+		"release_list": release_list()
+		"release_batch":
+			var deployed=b.leader in selected or b.assist in selected
+			var rare=selected.any(func(i): return b.team[i].hidden or b.form(b.team[i])!="")
+			confirm_dialog("放生选中的 %d 只灵兽？"%selected.size(),"共获得 %d 枚融灵石，装备退回行囊"%b.release_value(selected),"batch_release_yes","确认放生")
+			txt(("含出战灵兽   " if deployed else "")+("含特殊形态或隐藏天赋   " if rare else "")+"无法撤销",720,426,21,VoidMenu.DANGER)
+		"convert":
+			var u=b.marks[pick]
+			confirm_dialog("转化 "+b.form(u)+b.NAMES[u.kind]+" 印记？","消耗 %d 灵币，获得 %d 枚融灵石"%[b.CONVERSION_COST,b.stone_yield(u,false)],"convert_yes","确认转化")
+			txt(("隐藏天赋   " if u.hidden else "")+"印记将消失，不消耗契约令，无法撤销",720,426,21,VoidMenu.DANGER)
 		"release":
 			var u=b.team[who]
 			confirm_dialog("放生 "+b.form(u)+b.display_name(u)+"  Lv.%d？"%u.lv,b.talent(u)+"    ·    幸运 %d"%u.luck,"release_yes","确认放生")
-			txt("获得 1 枚融灵石，装备退回行囊，无法撤销",720,426,21,VoidMenu.DANGER)
+			txt("获得 %d 枚融灵石，装备退回行囊，无法撤销"%b.stone_yield(u,true),720,426,21,VoidMenu.DANGER)
 		"stage": stage_info()
 		"detail": equipment_detail()
 		"upgrade_gear": smithy()
@@ -449,7 +459,7 @@ func stage_info():
 	for i in kinds.size():
 		var k=kinds[i]
 		var x=1024+(i-(kinds.size()-1)*.5)*minf(108,500.0/(kinds.size()-1))
-		portrait_at(k,pos(x,291),73 if kinds.size()>6 else 82)
+		portrait_at(k,pos(x,291),minf(82,486.0/(kinds.size()-1)))
 		art("el"+b.ELEMENT[k],x,350,43)
 	line(741,389,560)
 	for i in 6:
@@ -594,7 +604,10 @@ func seal():
 	art("token"+str(rank),933,591,55)
 	art("forward",1000,591,42)
 	txt("%.1f%%"%[b.chance(u,rank)*100],1095,591,30,GOLD)
-	use_button("contract","使用"+b.TOKENS[rank]+"令结契",771,637,410,84,true,b.tokens[rank]>0)
+	use_button("contract","使用"+b.TOKENS[rank]+"令结契",663,637,292,72,true,b.tokens[rank]>0)
+	use_button("convert","转化  ·  %d 灵币"%b.CONVERSION_COST,979,637,309,72,false,b.coins>=b.CONVERSION_COST,24)
+	txt("结契后放生得 %d 枚"%b.stone_yield(u,true),809,730,20,AQUA)
+	txt("直接得 %d 枚融灵石"%b.stone_yield(u,false),1134,730,20,GOLD)
 	txt(b.form_info(u),369,714,20,form_color(u) if b.form(u)!="" else MUTED)
 
 func combo_demo(k,feet,height,step,beat):
@@ -677,6 +690,36 @@ func dex():
 		label("契",Vector2.ZERO,34,accent,0)
 		transform()
 
+func release_list():
+	var gain=b.release_value(selected)
+	heading("批量放生","已选 %d 只    ·    可得 %d 枚融灵石"%[selected.size(),gain])
+	for j in 10:
+		var i=page*10+j
+		if i>=b.team.size():
+			break
+		var u=b.team[i]
+		var x=125+j%2*606
+		var y=174+floori(j/2.0)*95
+		var locked=u.get("locked",false)
+		band(x,y,584,86,i in selected)
+		portrait_at(u.kind,pos(x+50,y+43),70)
+		art("el"+b.ELEMENT[u.kind],x+81,y+66,34)
+		var role="主控" if i==b.leader else ("助战" if i==b.assist else "#"+str(i+1))
+		txt(role+"  "+b.form(u)+b.display_name(u),x+275,y+25,22,GOLD)
+		txt("Lv.%d    战力 %d    "%[u.lv,b.combat_power(u)]+("隐 · " if u.hidden else "")+b.gift(u),x+275,y+60,20,AQUA)
+		if locked:
+			art("lock",x+532,y+42,49)
+		else:
+			txt("+%d 枚"%b.stone_yield(u,true),x+473,y+43,21)
+			if i in selected:
+				art("check",x+546,y+43,49)
+			else:
+				draw_circle(pos(x+546,y+43),16,MUTED,false,2,true)
+			buttons["release_pick"+str(i)]=area(x,y,584,86)
+	pager(ceili(b.team.size()/10.0))
+	txt("跨页勾选，至少保留一只",751,711,23,MUTED)
+	use_button("release_review","放生所选",1010,670,282,72,true,gain>0)
+
 func roster():
 	var pair="主控幸运 %d"%b.primary().luck
 	if b.assist>=0:
@@ -694,8 +737,11 @@ func roster():
 		if special:
 			draw_arc(pos(174,y+44),38,0,TAU,48,form_color(unit),4,true)
 			form_badge(unit,446,y+63)
-		txt(b.display_name(unit),302,y+26,23,GOLD)
-		txt("Lv.%d   战力 %d"%[unit.lv,b.combat_power(unit)],302,y+61,20,AQUA)
+		art("el"+b.ELEMENT[unit.kind],204,y+66,39)
+		if unit.get("locked",false):
+			art("lock",142,y+20,34)
+		txt(b.display_name(unit),306,y+26,23,GOLD)
+		txt("Lv.%d   战力 %d"%[unit.lv,b.combat_power(unit)],311,y+61,19,AQUA)
 		txt("主控" if idx==b.leader else ("助战" if idx==b.assist else "#"+str(idx+1)),446,y+25,21)
 		if not special:
 			txt("隐藏天赋" if unit.hidden else b.ELEMENT[unit.kind]+"系",446,y+61,18,MUTED)
@@ -703,8 +749,10 @@ func roster():
 	pager(ceili(b.team.size()/5.0))
 	var u=b.team[who]
 	specimen(u,661,237,105)
-	txt(b.display_name(u)+"  Lv."+str(u.lv),979,190,26,GOLD)
-	use_button("rename","改名",1179,166,115,47,false,true,21)
+	txt(b.display_name(u)+"  Lv."+str(u.lv),945,190,25,GOLD)
+	var locked=u.get("locked",false)
+	use_button("lock_unit","解锁" if locked else "加锁",1084,166,99,47,locked,true,21)
+	use_button("rename","改名",1194,166,99,47,false,true,21)
 	xp_bar(u,pos(841,217),386)
 	txt(b.talent(u),1035,256,21,AQUA)
 	txt(b.form_info(u),1035,286,20,form_color(u) if b.form(u)!="" else MUTED)
@@ -725,8 +773,9 @@ func roster():
 	var desc="无后续进化"
 	if evo>=0:
 		desc="进化为"+b.NAMES[evo]+("  ·  需4级" if u.kind==0 else "  ·  雷晶 %d/1"%b.essence)
-	use_button("evolve",desc,827,621,298,58,eligible,eligible,21)
-	use_button("release","放生" if b.team.size()>1 else "最后一只",1139,621,163,58,false,b.team.size()>1,22)
+	use_button("evolve",desc,827,621,236,58,eligible,eligible,19)
+	use_button("release","已锁" if locked else "放生",1073,621,87,58,false,b.team.size()>1 and not locked,21)
+	use_button("release_list","批量放生",1173,621,129,58,false,b.team.size()>1,21)
 	use_button("moves","    招式 · "+b.MOVES[u.move][0],548,688,265,58,false,true,22)
 	art("move"+str(u.move),586,717,53)
 	use_button("gear","装备",827,688,84,58,false,true,21)
@@ -1521,11 +1570,12 @@ func toggle_pause():
 		"risk","stars": go("void")
 		"fuse_prompt":
 			mode="fusion"
-		"release","team_stars","fusion","base_pick","nickname":
+		"release_batch": mode="release_list"
+		"release_list","release","team_stars","fusion","base_pick","nickname":
 			go("team")
 			page=floori(who/5.0)
 		"void","void_result": go("world")
-		"discard":
+		"discard","convert":
 			discard_index=-1
 			go("seal")
 		"leave_prompt": go("play")
@@ -1659,6 +1709,15 @@ func action(key):
 			else:
 				go("leave_prompt")
 		"settle": b.finish_looting()
+		"convert":
+			if mode=="seal" and pick in range(b.marks.size()) and b.coins>=b.CONVERSION_COST:
+				go("convert")
+		"convert_yes":
+			if mode=="convert":
+				var gain=b.convert_mark(pick)
+				pick=clampi(pick,0,maxi(0,b.marks.size()-1))
+				go("seal")
+				tell("融灵石 +%d"%gain if gain>0 else "转化失败")
 		"discard":
 			if mode=="seal" and pick>=0 and pick<b.marks.size():
 				discard_index=pick
@@ -1734,15 +1793,28 @@ func action(key):
 				else:
 					mode="fusion"
 					tell("无法融合，请检查灵兽和材料")
-		"release":
+		"lock_unit":
+			if mode=="team":
+				var u=b.team[who]
+				u.locked=not u.get("locked",false)
+				tell("已加锁，防止误放生" if u.locked else "已解锁")
+		"release_list":
 			if mode=="team" and b.team.size()>1:
+				go("release_list")
+				page=floori(who/10.0)
+		"release_review":
+			if mode=="release_list" and b.release_value(selected)>0:
+				mode="release_batch"
+		"release":
+			if mode=="team" and b.release_value([who])>0:
 				go("release")
-		"release_yes":
-			if mode=="release" and b.release_unit(who):
+		"release_yes","batch_release_yes":
+			if (mode=="release" and key=="release_yes") or (mode=="release_batch" and key=="batch_release_yes"):
+				var gain=b.release_units([who] if mode=="release" else selected)
 				who=b.leader
 				go("team")
 				page=floori(who/5.0)
-				tell("融灵石 +1，装备已退回行囊")
+				tell("融灵石 +%d，装备已退回行囊"%gain if gain>0 else "无法放生")
 		"tower": go("tower")
 		"start": enter(false,mode=="tower")
 		"retry": enter(b.trial,b.tower)
@@ -1927,6 +1999,14 @@ func action(key):
 				"grade":
 					if mode=="upgrade_gear" and num>b.gear[detail_index].grade and num<5:
 						target_grade=num
+				"release_pick":
+					if mode=="release_list" and num>=0 and num<b.team.size() and not b.team[num].get("locked",false):
+						if num in selected:
+							selected.erase(num)
+						elif selected.size()<b.team.size()-1:
+							selected.append(num)
+						else:
+							tell("至少保留一只灵兽")
 				"select":
 					if batch and mode=="gear" and b.sale_price(num)>0:
 						if num in selected:
